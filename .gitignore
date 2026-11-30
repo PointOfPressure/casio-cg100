@@ -66,10 +66,3 @@ android/keystore.properties
 # local probe for an OS 3.80.1 stand-in flash (kept for later checks, not published)
 emu_go/khicas380_probe_test.go
 
-# TinyLM: the downloaded checkpoint and everything generated from it (tools/tinylm/convert.py)
-tools/tinylm/model/
-tools/tinylm/src/model_data.c
-tools/tinylm/src/model_data.h
-tools/tinylm/build-bench/
-tools/tinylm/build-cg/
-tools/tinylm/*.g3a

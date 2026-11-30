@@ -2,11 +2,12 @@
 
 package cg50emu
 
-// Probe (2026-11-30): TinyLM (tools/tinylm), a 260K-parameter language model in integer
+// Probe (2026-11-30): TinyLM (fxprgm/tinylm-cg), a 260K-parameter language model in integer
 // arithmetic, run bare metal on the emulated SH-4A: no OS, no flash image, no gint. The ELF
-// (tools/tinylm/bench, built by tools/tinylm/build.py) is loaded into DRAM and run from its
-// entry; a breakpoint on bench_tick() after every token counts the instructions.
-//   TINYLM_ELF     the benchmark (default ../tools/tinylm/build-bench/bench.elf)
+// (tinylm-cg's bench/, built by its check.py, which also runs this test) is loaded into DRAM
+// and run from its entry; a breakpoint on bench_tick() after every token counts instructions.
+//   TINYLM_ELF     the benchmark (default ../../tinylm-cg/build-bench/bench.elf: a checkout
+//                  next to this one)
 //   TINYLM_EXPECT  the PC build's tokens, one per line (default .../build-bench/expected.txt);
 //                  the engine is integer-only, so the SuperH build must give the same tokens
 //   go -C emu_go test -tags probe -run TestTinyLMBench -count=1 -v .
@@ -22,7 +23,7 @@ import (
 func TestTinyLMBench(t *testing.T) {
 	path := os.Getenv("TINYLM_ELF")
 	if path == "" {
-		path = "../tools/tinylm/build-bench/bench.elf"
+		path = "../../tinylm-cg/build-bench/bench.elf"
 	}
 	expPath := os.Getenv("TINYLM_EXPECT")
 	if expPath == "" {
@@ -30,7 +31,7 @@ func TestTinyLMBench(t *testing.T) {
 	}
 	f, err := elf.Open(path)
 	if err != nil {
-		t.Skipf("no benchmark ELF (%v): run python tools/tinylm/build.py", err)
+		t.Skipf("no benchmark ELF (%v): run python check.py in fxprgm/tinylm-cg", err)
 	}
 	defer f.Close()
 
