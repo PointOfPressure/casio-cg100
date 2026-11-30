@@ -9,7 +9,29 @@
   pending, so the next session can continue without being reminded.
 ============================================================================= -->
 
-> ## ⏯ RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
+> ## ⏯ RESUME HERE (last session end: 2026-11-30, cont.28 = TinyLM, a 260K-parameter language model as a gint add-in, tools/tinylm)
+>
+> **New: `tools/tinylm/`** (README there is the reference): Karpathy's stories260K (tinyllamas,
+> MIT; dim 64, 5 layers, vocab 512) as an fx-CG50 add-in, `TinyLM.g3a` (355 KB). Integer
+> arithmetic only (no FPU): int8 weights with one scale per row, 16.16 activations, int16 KV
+> cache (keys Q9, values Q12), exp from a 2^x table. `convert.py` downloads the checkpoint and
+> writes `src/model_data.[ch]` (git-ignored). Against llama2.c's float forward pass,
+> teacher-forced over 256 positions, the most likely next token matches at 97.7%.
+> - **`python tools/tinylm/build.py`**: PC build vs float reference, then the engine built bare
+>   metal with sh-elf-gcc (`bench/`: crt0 + link.ld, no OS, no gint) and run by
+>   **`emu_go/tinylm_bench_probe_test.go`** (probe tag): loads the ELF into DRAM, breakpoint per
+>   token. Result: **~3.0 M instructions/token** (2.0 M at pos 0, 3.9 M at pos 255) ->
+>   ~15 tokens/s at the calc's ~45 M instr/s; all 256 tokens bit-identical to the PC build.
+>   Needs no firmware (built and run in a cloud session, which has no os/).
+> - The add-in (`src/main.c`): keys type letters without ALPHA, SHIFT = capital, EXE writes,
+>   EXIT stops, F1 temperature (0/0.5/0.8/1.0). Built with fxSDK/gint 2.11, **not run yet**
+>   on the real OS: neither in the emulator (no flash image in that session) nor on the calc.
+>
+> **Next (TinyLM):** run TinyLM.g3a in the emulator on the 32 MB image (the C47 probe takes
+> `C47_G3A`; command in tools/tinylm/README), then on the calculator: real tokens/s, flash wait
+> states on the 266 KB of weights read per token. If too slow: `mac.w` matmul with int16 weights.
+>
+> ## ⏯ (prev) RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
 >
 > **New project, its own repo: fxprgm/c47-cg** — the C47 RPN calculator firmware (GPL-3,
 > gitlab.com/rpncalculators/c43), built as for the R47, ported to the CG50 as a gint add-in
