@@ -38,8 +38,10 @@
 >   instr/s: compute-bound integer code beats the ~45 M measured on OS code (cont.18t), and the
 >   266 KB of weights read from flash per token cost little.
 >
-> **Next (TinyLM):** done as asked. Options: `mac.w` matmul with int16 weights (~3x fewer
-> instructions in the matmuls), or a bigger model in the ~3.2 MB of DRAM the OS never touches.
+> **Next (TinyLM): train a small model of our own** (~1-2M parameters, TinyStories, llama2.c's
+> train.py, a 1024-token vocabulary): the plan, the starting configuration and what the engine
+> needs first are in **tinylm-cg's TODO.md**. Also there: `mac.w` matmuls (~3x fewer matmul
+> instructions).
 >
 > ## ⏯ (prev) RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
 >
