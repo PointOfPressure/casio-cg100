@@ -33,8 +33,13 @@
 >   fxprgm/cg-flashfile (OS 3.60 image, `make_flash.py` -> 32 MB, and its save-state) skip the
 >   hour-long GCC build and give the emulator a real OS.
 >
-> **Next (TinyLM):** the calculator itself: real tokens/s, flash wait states on the 266 KB of
-> weights read per token. If too slow: `mac.w` matmul with int16 weights.
+> - **On the real calculator (user, 2026-11-30): runs well, about 18 tokens/s** (the add-in's
+>   running average). At ~2.9 M instructions/token with the screen update that is ~50 M
+>   instr/s: compute-bound integer code beats the ~45 M measured on OS code (cont.18t), and the
+>   266 KB of weights read from flash per token cost little.
+>
+> **Next (TinyLM):** done as asked. Options: `mac.w` matmul with int16 weights (~3x fewer
+> instructions in the matmuls), or a bigger model in the ~3.2 MB of DRAM the OS never touches.
 >
 > ## ⏯ (prev) RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
 >
