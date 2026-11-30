@@ -25,12 +25,16 @@
 >   3.9 M at pos 255) -> ~15 tokens/s at the calc's ~45 M instr/s; all 256 tokens bit-identical
 >   to the PC build. Needs no firmware (built and run in a cloud session, which has no os/).
 > - The add-in: keys type letters without ALPHA, SHIFT = capital, EXE writes, EXIT stops, F1
->   temperature (0/0.5/0.8/1.0). Built with fxSDK/gint 2.11, **not run yet** on the real OS:
->   neither in the emulator (no flash image in that session) nor on the calc.
+>   temperature (0/0.5/0.8/1.0). **Runs on the real OS 3.60 in the emulator** (the C47 probe
+>   with `C47_G3A`, on fxprgm/cg-flashfile's image + state): start screen, whole stories, EXE
+>   for another; 24.5 tokens/s at token 139, 20.4 at 248 at 70 M instr/s, screen update
+>   included -> 13-16 tokens/s expected at the calc's ~45 M.
+> - Cloud sessions: fxprgm/cg-toolchain (prebuilt fxSDK/gint, unpack into ~/.local) and
+>   fxprgm/cg-flashfile (OS 3.60 image, `make_flash.py` -> 32 MB, and its save-state) skip the
+>   hour-long GCC build and give the emulator a real OS.
 >
-> **Next (TinyLM):** run TinyLM.g3a in the emulator on the 32 MB image (the C47 probe takes
-> `C47_G3A`; command in tinylm-cg's README), then on the calculator: real tokens/s, flash wait
-> states on the 266 KB of weights read per token. If too slow: `mac.w` matmul with int16 weights.
+> **Next (TinyLM):** the calculator itself: real tokens/s, flash wait states on the 266 KB of
+> weights read per token. If too slow: `mac.w` matmul with int16 weights.
 >
 > ## ⏯ (prev) RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
 >
