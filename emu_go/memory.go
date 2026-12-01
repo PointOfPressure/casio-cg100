@@ -25,7 +25,18 @@ const (
 	// 0xE5200000 where gint relocates its interrupt callback; the OS never touches them.
 	XyramBase = 0xE5000000
 	XyramSize = 0x00210000
+	// The fx-CG10/20 (Prizm) has 2 MB of RAM at physical 0x08000000 (0x88000000 cached,
+	// 0xA8000000 uncached) instead of the fx-CG50's 8 MB at 0x0C000000. A flash image for
+	// those models gets this window too (prizmImage), backed by the start of the same array.
+	PrizmRamBase = 0x08000000
+	PrizmRamSize = 0x00200000
 )
+
+// prizmImage reports whether a flash image is for the fx-CG10/20: the model string the boot
+// area holds at 0x300 is "755x" there ("810x" on the fx-CG50 and the Graph 90+E).
+func prizmImage(img []byte) bool {
+	return len(img) >= 0x304 && string(img[0x300:0x303]) == "755"
+}
 
 // NOR-flash command-state-machine states (AMD/Spansion JEDEC command set). The fls0
 // FTL programs/erases flash via these; the boot reads code from the same array.
@@ -55,6 +66,7 @@ type Memory struct {
 	romSize uint32
 	flash   []byte // mutable NOR array [0, FlashMutTop): image copy then 0xFF; program/erase mutate it
 	dram    []byte
+	pramN   uint32 // size of the fx-CG10/20 RAM window at PrizmRamBase (0 on the fx-CG50)
 	xyram   []byte // X/Y + IL on-chip memories at 0xE5000000
 	ilram   []byte
 	ocram   []byte // on-chip RAM at OcramBase
@@ -146,6 +158,9 @@ func NewMemory(osImage []byte, mmio *MMIOBus) *Memory {
 		ocram:   make([]byte, OcramSize),
 		mmio:    mmio,
 	}
+	if prizmImage(osImage) {
+		m.pramN = PrizmRamSize
+	}
 	if mmu != nil {
 		mmu.mem = m
 	}
@@ -198,6 +213,12 @@ func (m *Memory) Read(va, size uint32) uint32 {
 			m.accHook(mphys, size, false)
 		}
 		return beRead(m.dram, mphys-DramBase, size)
+	}
+	if mphys := va & 0x1FFFFFFF; mphys-PrizmRamBase < m.pramN { // fx-CG10/20 RAM, before MMIO (0xA8..)
+		if m.accHook != nil {
+			m.accHook(mphys, size, false)
+		}
+		return beRead(m.dram, mphys-PrizmRamBase, size)
 	}
 	if va >= 0xA4000000 && va < 0xC0000000 {
 		return m.mmio.Read(va, size) // on-chip periph + area-5 LCD as MMIO
@@ -268,6 +289,13 @@ func (m *Memory) Write(va, size, val uint32) {
 			m.accHook(mphys, size, true)
 		}
 		beWrite(m.dram, mphys-DramBase, size, val)
+		return
+	}
+	if mphys := va & 0x1FFFFFFF; mphys-PrizmRamBase < m.pramN { // fx-CG10/20 RAM, before MMIO (0xA8..)
+		if m.accHook != nil {
+			m.accHook(mphys, size, true)
+		}
+		beWrite(m.dram, mphys-PrizmRamBase, size, val)
 		return
 	}
 	if va >= 0xA4000000 && va < 0xC0000000 {
@@ -470,6 +498,12 @@ func (m *Memory) span(va, n uint32) []byte {
 		}
 		return m.dram[p-DramBase : p-DramBase+n]
 	}
+	if p := va & 0x1FFFFFFF; p-PrizmRamBase < m.pramN && p-PrizmRamBase+n <= m.pramN {
+		if m.accHook != nil {
+			m.accHook(p, n, false)
+		}
+		return m.dram[p-PrizmRamBase : p-PrizmRamBase+n]
+	}
 	if va-XyramBase < XyramSize && va-XyramBase+n <= XyramSize {
 		if m.accHook != nil {
 			m.accHook(va, n, false)
@@ -497,6 +531,12 @@ func (m *Memory) fetch16(pc uint32) uint32 {
 				m.accHook(p, 2, false)
 			}
 			return uint32(m.dram[p-DramBase])<<8 | uint32(m.dram[p-DramBase+1])
+		}
+		if p-PrizmRamBase < m.pramN {
+			if m.accHook != nil {
+				m.accHook(p, 2, false)
+			}
+			return uint32(m.dram[p-PrizmRamBase])<<8 | uint32(m.dram[p-PrizmRamBase+1])
 		}
 	}
 	if o := m.ops; o != 0 { // a delay slot fetched inside a watched instruction: not an operand access
