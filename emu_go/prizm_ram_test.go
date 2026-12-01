@@ -64,3 +64,14 @@ func TestNoPrizmRAMOnCG50(t *testing.T) {
 		}
 	}
 }
+
+// The battery A/D reading is per model, so both OSes see a normal (level 2) battery.
+func TestBatteryReadingPerModel(t *testing.T) {
+	for model, want := range map[string]uint32{"810A": adcBatteryRaw, "810F": adcBatteryRaw, "755A": adcBatteryRawPrizm} {
+		bus := NewMMIOBus()
+		NewMemory(flashWithModel(model), bus)
+		if v := bus.Read(0xA4610082, 2); v != want {
+			t.Fatalf("%s: battery reads %#x, want %#x", model, v, want)
+		}
+	}
+}

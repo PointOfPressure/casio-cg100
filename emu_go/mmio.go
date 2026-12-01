@@ -256,6 +256,7 @@ type periphIRQ struct {
 	doneAt   uint64 // cpu.idle value at which it completes
 	swArmed  bool   // a software-started conversion is in progress
 	swDoneAt uint64 // cpu.cycles value at which it completes
+	battery  uint32 // the A/D reading: adcBatteryRaw, or adcBatteryRawPrizm for an fx-CG10/20 image
 }
 
 // adcSleepDiv: an idle-routine conversion needs 1/adcSleepDiv s of CPU sleep. The real latency
@@ -282,12 +283,20 @@ const (
 // 0x12 -> the shell raises a "battery event" every loop and SKIPS drawing the main
 // menu, parking in the idle event-pump. Reporting a normal mid-range voltage
 // (raw>>6 == 453 -> bucket 2 "normal") lets the menu draw. 0x7140>>6 = 453.
-const adcBatteryRaw = 0x7140
+//
+// The fx-CG10/20 OS compares against these thresholds only when bit 1 of PFC port data
+// 0xA4050162 is set. With it clear, as here, it uses higher ones (level function 0x801d096c in
+// OS 3.12): >>6 above 522/472/422/361 -> levels 3/2/1/0x11, and 512/492/472/442 with Ni-MH
+// selected. 453 would be level 1, a red icon. 0x7C40>>6 = 497 is level 2 with either battery.
+const (
+	adcBatteryRaw      = 0x7140
+	adcBatteryRawPrizm = 0x7C40
+)
 
 func (p *periphIRQ) read(va, size uint32) uint32 {
 	off := va - p.bs
 	if off == 0x82 || off == 0x84 {
-		return adcBatteryRaw
+		return p.battery
 	}
 	if off >= 0x88 && off < 0x8C {
 		off = 0x88
@@ -540,7 +549,7 @@ func (b *MMIOBus) captureScan(va, size, val uint32, write bool) {
 
 func NewMMIOBus() *MMIOBus {
 	b := &MMIOBus{unknown: map[uint32]int{}}
-	b.periphIRQ = &periphIRQ{base: newBase("PERIPH_IRQ", 0xA4610000, 0x1000), bus: b}
+	b.periphIRQ = &periphIRQ{base: newBase("PERIPH_IRQ", 0xA4610000, 0x1000), bus: b, battery: adcBatteryRaw}
 	b.etmu2 = &etmuCounter{base: newBase("ETMU2", 0xA44D0000, 0x1000)}
 	b.etmu2.bus = b
 	b.keysc = newKeysc()

@@ -160,6 +160,9 @@ func NewMemory(osImage []byte, mmio *MMIOBus) *Memory {
 	}
 	if prizmImage(osImage) {
 		m.pramN = PrizmRamSize
+		if mmio != nil {
+			mmio.periphIRQ.battery = adcBatteryRawPrizm
+		}
 	}
 	if mmu != nil {
 		mmu.mem = m
