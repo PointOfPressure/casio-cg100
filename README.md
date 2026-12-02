@@ -105,6 +105,9 @@ chip, not Casio's OS update file):
   Other versions are accepted, with a warning: a stand-in 3.80 flash boots, runs apps and
   add-ins and installs add-ins, but no real 3.80 dump has been tried. The shortcuts tied to
   3.60 addresses (the native blitter) switch themselves off on another OS.
+- **fx-CG10/20 support is under testing.** If you own one, it would be great if you could help
+  test it: dump it with FlashDump the same way and
+  [open an issue](https://github.com/hexbinoct/casio-cg50/issues) with what you find.
 - Dump the **whole 32 MB**. The storage memory (fls0) continues past 16 MB, so a 16 MB dump
   boots but most of your files' contents are missing.
 - For the command line and the tests, place it at **`os/flash_dump/flash_full.bin`**. The
