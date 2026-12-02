@@ -104,7 +104,13 @@ func NewEmulator(flash []byte) *Emulator {
 
 // SetWarmBoot sets the IL RAM restart flag (0xFD8017DC = 1) so a cold boot skips first-boot
 // setup, as the OS's own restart does (CG50_WARM; wiki os/boot.md). Call before the first Step.
-func (e *Emulator) SetWarmBoot() { e.mu.Lock(); defer e.mu.Unlock(); e.mem.W32(warmFlagAddr, 1) }
+func (e *Emulator) SetWarmBoot() {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if a := e.mem.osv.warmFlag; a != 0 { // 0: an OS build whose flag is unknown
+		e.mem.W32(a, 1)
+	}
+}
 
 // FlashImage returns a copy of the whole writable flash (32 MB): the image the machine was
 // built from plus everything the OS has written since (installed files, settings). A new

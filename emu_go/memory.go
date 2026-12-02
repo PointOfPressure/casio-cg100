@@ -32,6 +32,39 @@ const (
 	PrizmRamSize = 0x00200000
 )
 
+// osAddrs are the OS variables the host reads or seeds: the warm-boot flag (state.go) and the
+// MAIN MENU flag (install.go), each with the literal-pool word in the OS's code that holds its
+// address, which identifies the build. cg50OS is OS 3.60, used for every fx-CG50 / Graph 90+E
+// image as before. The fx-CG10/20 OS 3.12 exists in two builds ("755A" and "755F" at 0x300)
+// with their own addresses; an fx-CG10/20 image that matches neither gets none (zero): no warm
+// boot, never "at the MAIN MENU".
+type osAddrs struct{ warmFlag, warmFlagRef, menuFlag, menuFlagRef uint32 }
+
+var (
+	cg50OS   = osAddrs{warmFlagAddr, 0x801decf0, osInMainMenu, osInMainMenuRef}
+	prizmOSs = []osAddrs{
+		{0xFD8016BC, 0x801c8e60, 0x880a2c2f, 0x8032a5a4}, // 3.12, 755A
+		{0xFD8016B8, 0x801c8e50, 0x880a2c2f, 0x8032a590}, // 3.12, 755F
+	}
+)
+
+// prizmOSFor returns the fx-CG10/20 table whose literal-pool words match the image's code.
+func prizmOSFor(img []byte) osAddrs {
+	word := func(va uint32) uint32 {
+		o := va & 0x0FFFFFFF
+		if int(o)+4 > len(img) {
+			return 0
+		}
+		return uint32(img[o])<<24 | uint32(img[o+1])<<16 | uint32(img[o+2])<<8 | uint32(img[o+3])
+	}
+	for _, v := range prizmOSs {
+		if word(v.warmFlagRef) == v.warmFlag && word(v.menuFlagRef) == v.menuFlag {
+			return v
+		}
+	}
+	return osAddrs{}
+}
+
 // prizmImage reports whether a flash image is for the fx-CG10/20: the model string the boot
 // area holds at 0x300 is "755x" there ("810x" on the fx-CG50 and the Graph 90+E).
 func prizmImage(img []byte) bool {
@@ -66,8 +99,9 @@ type Memory struct {
 	romSize uint32
 	flash   []byte // mutable NOR array [0, FlashMutTop): image copy then 0xFF; program/erase mutate it
 	dram    []byte
-	pramN   uint32 // size of the fx-CG10/20 RAM window at PrizmRamBase (0 on the fx-CG50)
-	xyram   []byte // X/Y + IL on-chip memories at 0xE5000000
+	pramN   uint32  // size of the fx-CG10/20 RAM window at PrizmRamBase (0 on the fx-CG50)
+	osv     osAddrs // the addresses of OS variables the host uses, for this image's model
+	xyram   []byte  // X/Y + IL on-chip memories at 0xE5000000
 	ilram   []byte
 	ocram   []byte // on-chip RAM at OcramBase
 	mmio    *MMIOBus
@@ -158,8 +192,10 @@ func NewMemory(osImage []byte, mmio *MMIOBus) *Memory {
 		ocram:   make([]byte, OcramSize),
 		mmio:    mmio,
 	}
+	m.osv = cg50OS
 	if prizmImage(osImage) {
 		m.pramN = PrizmRamSize
+		m.osv = prizmOSFor(osImage)
 		if mmio != nil {
 			mmio.periphIRQ.battery = adcBatteryRawPrizm
 		}

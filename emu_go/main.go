@@ -120,7 +120,9 @@ func Main() {
 		// Power on from "off" instead of from a dead battery: the OS's power-off paths set this
 		// IL RAM word to 1, and the boot (FUN_80365238) skips the first-boot setup wizard only
 		// when it is 1. Needs a flash image whose fls0 is already set up (the 32 MB dump).
-		mem.W32(warmFlagAddr, 1)
+		if a := mem.osv.warmFlag; a != 0 {
+			mem.W32(a, 1)
+		}
 	}
 	mmio.timerPeriod = timerPeriod
 	mmio.timerNext = 0

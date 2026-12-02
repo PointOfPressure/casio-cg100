@@ -47,6 +47,8 @@ var bootImagePath = envOr("CG50_FLASH", "../os/flash_dump/flash_full.bin")
 // warmFlagAddr is the IL RAM word the OS's power-off routines (FUN_801dfe4a, FUN_801504e0)
 // set to 1 (2 = setup in progress); FUN_80365238 runs the first-boot wizard FUN_8035e1be
 // unless it is 1 and the model code *0xFD8018D4 is 0xCA02, then clears it. CG50_WARM seeds it.
+// The fx-CG10/20 OS keeps the same flag elsewhere (osAddrs, memory.go); Memory.osv.warmFlag is
+// the one for the loaded image.
 const warmFlagAddr = 0xFD8017DC
 
 func envOr(name, def string) string {

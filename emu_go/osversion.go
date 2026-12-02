@@ -37,6 +37,10 @@ func OSSupported(flash []byte) bool {
 	return len(OSVersion(flash)) == osVersionLen && OSVersion(flash)[:5] == SupportedOS
 }
 
+// CG20Image reports whether a flash image is for the fx-CG10/20 (model "755x" at 0x300) rather
+// than the fx-CG50 / Graph 90+E. Such an image gets that model's memory map and OS addresses.
+func CG20Image(flash []byte) bool { return prizmImage(flash) }
+
 // ShortOSVersion turns "03.60.0000" into "3.60", the way the calculator's Version screen and
 // people write it ("" stays "").
 func ShortOSVersion(v string) string {

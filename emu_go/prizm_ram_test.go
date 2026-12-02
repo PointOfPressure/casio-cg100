@@ -75,3 +75,34 @@ func TestBatteryReadingPerModel(t *testing.T) {
 		}
 	}
 }
+
+// The OS variables the host uses (warm-boot flag, MAIN MENU flag) are chosen per build: an
+// fx-CG10/20 image gets the table whose literal-pool words its code holds, an unknown build
+// none; fx-CG50 images keep the OS 3.60 ones.
+func TestOSAddrsPerBuild(t *testing.T) {
+	put := func(img []byte, va, v uint32) {
+		o := va & 0x0FFFFFFF
+		img[o], img[o+1], img[o+2], img[o+3] = byte(v>>24), byte(v>>16), byte(v>>8), byte(v)
+	}
+	build := func(model string, v *osAddrs) []byte {
+		img := make([]byte, 0x340000)
+		copy(img[0x300:], model)
+		if v != nil {
+			put(img, v.warmFlagRef, v.warmFlag)
+			put(img, v.menuFlagRef, v.menuFlag)
+		}
+		return img
+	}
+	for i := range prizmOSs {
+		v := prizmOSs[i]
+		if got := NewMemory(build("755A", &v), nil).osv; got != v {
+			t.Errorf("build %d: got %+v", i, got)
+		}
+	}
+	if got := NewMemory(build("755A", nil), nil).osv; got != (osAddrs{}) {
+		t.Errorf("unknown fx-CG10/20 build: got %+v", got)
+	}
+	if got := NewMemory(build("810A", nil), nil).osv; got != cg50OS {
+		t.Errorf("fx-CG50 image: got %+v", got)
+	}
+}

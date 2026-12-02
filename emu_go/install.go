@@ -128,7 +128,8 @@ func (e *Emulator) writeFileBudget(name string, data []byte, budget uint64) erro
 	return nil
 }
 
-// OS 3.60 MAIN MENU state (FUN_8036427a and the MENU-key handler FUN_80363aa8).
+// OS 3.60 MAIN MENU state (FUN_8036427a and the MENU-key handler FUN_80363aa8). The fx-CG10/20
+// OS has its own (osAddrs, memory.go); Memory.osv holds the pair for the loaded image.
 const (
 	osInMainMenu    = 0x8c0a3043 // byte: 1 while the MAIN MENU is the active screen
 	osInMainMenuRef = 0x80364448 // literal pool word of the menu code that holds that address
@@ -137,7 +138,8 @@ const (
 // atMainMenu reports whether the MAIN MENU is waiting for a key (possibly on top of a suspended
 // add-in, so the MMU may be on). False on an OS other than 3.60.
 func (e *Emulator) atMainMenu() bool {
-	return e.mem.R32(osInMainMenuRef) == osInMainMenu && e.mem.R8(osInMainMenu) == 1 &&
+	v := e.mem.osv
+	return v.menuFlag != 0 && e.mem.R32(v.menuFlagRef) == v.menuFlag && e.mem.R8(v.menuFlag) == 1 &&
 		e.fault == "" && e.cpu.sleeping && e.cpu.sr&srRB == 0
 }
 
@@ -146,7 +148,7 @@ func (e *Emulator) atMainMenu() bool {
 func (e *Emulator) tapAndSettle(row, col uint32, menu byte) {
 	e.tap.queue = append(e.tap.queue, [2]uint32{row, col})
 	for i := 0; i < 1000 && (len(e.tap.queue) != 0 || e.tap.active ||
-		e.mem.R8(osInMainMenu) != uint32(menu) || !e.osIdle()); i++ {
+		e.mem.R8(e.mem.osv.menuFlag) != uint32(menu) || !e.osIdle()); i++ {
 		e.stepLocked(1_000_000)
 	}
 	e.stepLocked(10_000_000) // let it finish drawing
