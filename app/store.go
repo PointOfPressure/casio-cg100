@@ -35,6 +35,7 @@ type dumpInfo struct {
 	Size int
 	OS   string // the OS version in the dump, "3.60" ("" = not recognised)
 	OSOK bool   // the OS version the emulator supports (cg50emu.SupportedOS)
+	CG20 bool   // an fx-CG10/20 flash (cg50emu.CG20Image)
 }
 
 // osWarning is what to tell the user about a dump whose OS isn't the supported one ("" = none).
@@ -43,6 +44,11 @@ type dumpInfo struct {
 func (d dumpInfo) osWarning() string {
 	if d.OSOK {
 		return ""
+	}
+	if d.CG20 {
+		return d.Name + " is an fx-CG10/20 flash (OS " + d.OS + "). fx-CG10/20 support is new: it " +
+			"boots, runs the built-in apps and add-ins, and installs files, but isn't tested against " +
+			"a real fx-CG10/20 yet, and screens draw a little slower."
 	}
 	which := "an OS version CG50 Studio doesn't recognise"
 	if d.OS != "" {
@@ -111,7 +117,8 @@ func readDump(path string) ([]byte, dumpInfo, error) {
 	}
 	h := sha256.Sum256(b)
 	return b, dumpInfo{Path: path, Name: filepath.Base(path), Hash: hex.EncodeToString(h[:8]), Size: len(b),
-		OS: cg50emu.ShortOSVersion(cg50emu.OSVersion(b)), OSOK: cg50emu.OSSupported(b)}, nil
+		OS: cg50emu.ShortOSVersion(cg50emu.OSVersion(b)), OSOK: cg50emu.OSSupported(b),
+		CG20: cg50emu.CG20Image(b)}, nil
 }
 
 // A state file saved with "Save state as…": a header naming the dump, then the core's blob.
