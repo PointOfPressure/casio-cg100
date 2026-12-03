@@ -26,6 +26,54 @@
                 android:id="@+id/screenView"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content" />
+
+            <!-- over the screen while an add-in or file is installed (MainActivity.install) -->
+            <LinearLayout
+                android:id="@+id/installOverlay"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="#E61C2027"
+                android:gravity="center"
+                android:orientation="vertical"
+                android:paddingLeft="16dp"
+                android:paddingRight="16dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/installTitle"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center"
+                    android:textColor="#F2F3F5"
+                    android:textSize="15sp"
+                    android:textStyle="bold" />
+
+                <ProgressBar
+                    android:id="@+id/installBar"
+                    style="?android:attr/progressBarStyleHorizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:max="1000" />
+
+                <TextView
+                    android:id="@+id/installStep"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:gravity="center"
+                    android:textColor="#C9CED6"
+                    android:textSize="12sp" />
+
+                <TextView
+                    android:id="@+id/installHint"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:gravity="center"
+                    android:textColor="#FFD180"
+                    android:textSize="12sp" />
+            </LinearLayout>
         </FrameLayout>
 
         <TextView

@@ -4,8 +4,13 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.text.format.Formatter
 import android.util.Log
 import android.view.View
+import android.view.WindowManager
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
@@ -363,11 +368,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     /**
-     * The OS writes the files into the storage memory (a few seconds of emulated work each, on a
-     * worker thread; the screen just pauses): a .g3a as an add-in, after which the MAIN MENU is
-     * rebuilt with its icon; any other file (an add-in's data file such as KhiCAS's .ac2, a ROM)
-     * under its own name in the root, as a USB copy would. The session is saved right after, so
-     * the files survive the app being killed.
+     * The OS writes the files into the storage memory (emulated work on a worker thread: a few
+     * seconds for a small add-in, up to a minute or more on a phone for a big one such as C47's
+     * 1.4 MB, as the OS first prepares the whole file's room): a .g3a as an add-in, after which
+     * the MAIN MENU is rebuilt with its icon; any other file (an add-in's data file such as
+     * KhiCAS's .ac2, a ROM) under its own name in the root, as a USB copy would. Meanwhile an
+     * overlay on the screen shows the progress and asks to keep the app open (closing it stops
+     * the install), and the display stays on. The session is saved right after, so the files
+     * survive the app being killed.
      */
     private fun install(files: List<Pair<String, ByteArray>>) {
         if (!running) {
@@ -378,8 +386,8 @@ class MainActivity : AppCompatActivity() {
             toast(getString(R.string.install_busy))
             return
         }
-        toast(getString(R.string.install_started, files.joinToString(", ") { it.first }))
         NativeBridge.busy = true
+        showInstalling(files)
         Thread {
             val done = mutableListOf<String>()
             val errors = mutableListOf<String>()
@@ -397,6 +405,7 @@ class MainActivity : AppCompatActivity() {
             NativeBridge.releaseAllKeys() // keys touched meanwhile were not passed on
             if (done.isNotEmpty()) saveState()
             runOnUiThread {
+                hideInstalling()
                 for (err in errors) toast(getString(R.string.install_failed, err))
                 if (done.isNotEmpty()) {
                     val anyAddin = done.any { it.endsWith(".g3a", ignoreCase = true) }
@@ -405,6 +414,48 @@ class MainActivity : AppCompatActivity() {
                 }
             }
         }.start()
+    }
+
+    private val ui = Handler(Looper.getMainLooper())
+    private var installTicker: Runnable? = null
+
+    /** Big enough that the user should be told it takes a while (C47's 1.4 MB: ~1 min on a phone). */
+    private val bigInstall = 300 * 1024
+
+    private fun showInstalling(files: List<Pair<String, ByteArray>>) {
+        val total = files.sumOf { it.second.size }
+        val size = Formatter.formatShortFileSize(this, total.toLong())
+        binding.installTitle.text = if (files.size == 1) getString(R.string.install_title, files[0].first, size)
+            else getString(R.string.install_title_many, files.size, size)
+        binding.installHint.setText(if (files.any { it.second.size >= bigInstall }) R.string.install_hint_big
+            else R.string.install_hint)
+        binding.installBar.progress = 0
+        binding.installStep.text = getString(R.string.install_step_space, 0)
+        binding.installOverlay.visibility = View.VISIBLE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val t0 = SystemClock.elapsedRealtime()
+        val tick = object : Runnable {
+            override fun run() {
+                val p = NativeBridge.installProgress() // no lock: the install holds the machine
+                val secs = ((SystemClock.elapsedRealtime() - t0) / 1000).toInt()
+                if (p >= 0) {
+                    binding.installBar.progress = p and 0xFFFF
+                    binding.installStep.text = getString(
+                        if (p and NativeBridge.INSTALL_WRITTEN != 0) R.string.install_step_menu
+                        else R.string.install_step_space, secs)
+                }
+                ui.postDelayed(this, 250)
+            }
+        }
+        installTicker = tick
+        ui.post(tick)
+    }
+
+    private fun hideInstalling() {
+        installTicker?.let { ui.removeCallbacks(it) }
+        installTicker = null
+        binding.installOverlay.visibility = View.GONE
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
     }
 
     private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
@@ -422,6 +473,9 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
         binding.screenView.pauseRendering()
         if (!running) return
+        // An install holds the machine (the snapshot would wait for it on the UI thread, which
+        // Android takes for a hang); it saves the session itself when it ends.
+        if (NativeBridge.busy) return
         NativeBridge.releaseAllKeys()
         // Persist the session so the next launch resumes here (the OS's backup-battery RAM
         // is captured in the save-state; flash-only persistence isn't enough).

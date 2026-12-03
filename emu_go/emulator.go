@@ -49,6 +49,8 @@ type Emulator struct {
 	mu  sync.Mutex // serialises Step vs Snapshot/Resume/keys
 	tap keyTapper  // queued taps -> matrix press/release edges (drained by Step)
 
+	progress installProgress // how far an install has got, readable without mu (install.go)
+
 	downAt map[[2]uint32]uint64 // KeyDown cycle per held key (minimum-hold enforcement)
 
 	// due is the first cycle at which a device tick or the key tapper has work (see nextDue);
@@ -302,6 +304,9 @@ func (e *Emulator) stepLocked(n int) {
 		return
 	}
 	defer func() {
+		if e.progress.active.Load() {
+			e.progress.cycles.Store(e.cpu.cycles) // for InstallProgress (install.go)
+		}
 		if x := recover(); x != nil {
 			e.mem.ops = 0 // a panic inside a watched instruction leaves no hook armed
 			e.fault = fmt.Sprintf("core halted at pc=%08x: %v", e.cpu.pc, x)

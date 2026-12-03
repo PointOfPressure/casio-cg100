@@ -27,6 +27,7 @@ uint8_t *EmuSnapshot(int *outLen);
 void     EmuFree(uint8_t *p);
 char    *EmuInstallAddin(const char *name, const uint8_t *data, int n);
 char    *EmuInstallFile(const char *name, const uint8_t *data, int n);
+int      EmuInstallProgress(void);
 }
 
 #define NB(name) Java_com_hexbinoct_cg50_NativeBridge_##name
@@ -121,4 +122,9 @@ extern "C" JNIEXPORT jstring JNICALL NB(installAddin)(JNIEnv *env, jobject, jstr
 // Any other file (an add-in's data file, a ROM): written to the storage memory root as is.
 extern "C" JNIEXPORT jstring JNICALL NB(installFile)(JNIEnv *env, jobject, jstring name, jbyteArray data) {
     return installWith(EmuInstallFile, env, name, data);
+}
+
+// No lock: safe while an install holds the machine on another thread.
+extern "C" JNIEXPORT jint JNICALL NB(installProgress)(JNIEnv *, jobject) {
+    return EmuInstallProgress();
 }

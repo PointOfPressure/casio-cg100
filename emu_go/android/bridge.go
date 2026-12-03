@@ -252,6 +252,25 @@ func EmuInstallAddin(name *C.char, data *C.uint8_t, n C.int) *C.char {
 	return nil
 }
 
+// EmuInstallProgress reports a running EmuInstallAddin / EmuInstallFile without waiting for the
+// machine: -1 when none runs, else permille (an estimate below 1000) | 0x10000 once the file is
+// written and the OS is only rebuilding its add-in list. Call it from any thread.
+//
+//export EmuInstallProgress
+func EmuInstallProgress() C.int {
+	if gEmu == nil {
+		return -1
+	}
+	p, written := gEmu.InstallProgress()
+	if p < 0 {
+		return -1
+	}
+	if written {
+		p |= 0x10000
+	}
+	return C.int(p)
+}
+
 // EmuInstallFile writes any other file (an add-in's data file such as KhiCAS's .ac2, a ROM)
 // to the storage memory root under its own name through the OS, like a USB copy (install.go).
 // Returns NULL on success, else a malloc'd message freed with EmuFree. Off the UI thread.

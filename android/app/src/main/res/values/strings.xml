@@ -21,11 +21,17 @@
     <string name="speed_original">Original hardware — as fast as a real fx-CG50</string>
     <string name="speed_fast">Fast — the SH7305\'s full 118 MHz clock, about 2×</string>
     <string name="install_addin">Install add-ins / files…</string>
-    <string name="install_started">Installing %1$s…</string>
     <string name="install_done">Installed %1$s: the add-in is on the MAIN MENU</string>
     <string name="install_file_done">Copied %1$s to the storage memory</string>
     <string name="install_failed">Install failed: %1$s</string>
     <string name="install_busy">An install is already running</string>
+    <!-- the overlay over the screen while installing (MainActivity.install) -->
+    <string name="install_title">Installing %1$s (%2$s)</string>
+    <string name="install_title_many">Installing %1$d files (%2$s)</string>
+    <string name="install_step_space">Preparing room in the storage memory… %1$d s</string>
+    <string name="install_step_menu">Adding it to the MAIN MENU… %1$d s</string>
+    <string name="install_hint">Please wait and keep the app open: closing it now stops the install.</string>
+    <string name="install_hint_big">This is a big add-in: the calculator\'s OS takes a while to make room for it, up to a minute or more on a phone. Please wait and keep the app open: closing it now stops the install.</string>
     <string name="install_unreadable">Cannot read %1$s</string>
     <string name="install_missing">No such file: %1$s</string>
     <string name="install_no_emulator">The emulator is not running (no flash dump)</string>

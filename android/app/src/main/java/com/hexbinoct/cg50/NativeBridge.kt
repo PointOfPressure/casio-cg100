@@ -64,8 +64,10 @@ object NativeBridge {
 
     /**
      * Write a .g3a into the calculator's storage memory through the OS's own file system calls
-     * and refresh the MAIN MENU (emu_go/install.go). Takes a few seconds: call it off the UI
-     * thread, with [busy] set. Returns null when installed, else the reason.
+     * and refresh the MAIN MENU (emu_go/install.go). Takes seconds, up to a minute or more for a
+     * big add-in on a phone (the OS prepares the whole file's space first: ~0.4-0.6 G emulated
+     * instructions per MB): call it off the UI thread, with [busy] set, and show
+     * [installProgress]. Returns null when installed, else the reason.
      */
     external fun installAddin(name: String, data: ByteArray): String?
 
@@ -75,6 +77,14 @@ object NativeBridge {
      * [installAddin]: off the UI thread, with [busy] set. Returns null when written, else why.
      */
     external fun installFile(name: String, data: ByteArray): String?
+
+    /**
+     * How far the running [installAddin] / [installFile] has got, without waiting for the
+     * machine (any thread): -1 when none runs, else permille (an estimate that stays below
+     * 1000) | [INSTALL_WRITTEN] once the file is written and only the MAIN MENU is updated.
+     */
+    external fun installProgress(): Int
+    const val INSTALL_WRITTEN = 0x10000
 
     /** True while an install holds the machine: the UI thread must not call in meanwhile. */
     @Volatile

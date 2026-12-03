@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"testing"
+	"time"
 )
 
 // A sector erase is not instant: the OS's erase routine (IL RAM 0xFD800BB6) reads status right
@@ -252,4 +253,59 @@ func TestInstallFile(t *testing.T) {
 			t.Errorf("name %q accepted", name)
 		}
 	}
+}
+
+// InstallProgress, read from another goroutine while the install holds the machine (as the
+// Android app does): -1 outside an install, inside it a rising permille below 1000 that never
+// waits for the lock; "written" only once the file is complete.
+func TestInstallProgress(t *testing.T) {
+	e := installState(t)
+	g3a, err := os.ReadFile("testdata/aluprobe.g3a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, w := e.InstallProgress(); p != -1 || w {
+		t.Fatalf("before: %d %v, want -1 false", p, w)
+	}
+	type sample struct {
+		p int
+		w bool
+	}
+	var seen []sample
+	stop, done := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			select {
+			case <-stop:
+				return
+			default:
+			}
+			if p, w := e.InstallProgress(); p >= 0 {
+				seen = append(seen, sample{p, w})
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}()
+	err = e.InstallAddin("ALUPROB2.g3a", g3a)
+	close(stop)
+	<-done
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p, w := e.InstallProgress(); p != -1 || w {
+		t.Fatalf("after: %d %v, want -1 false", p, w)
+	}
+	if len(seen) < 3 {
+		t.Fatalf("only %d samples during the install", len(seen))
+	}
+	for i, s := range seen {
+		if s.p < 0 || s.p > 990 || i > 0 && (s.p < seen[i-1].p || seen[i-1].w && !s.w) {
+			t.Fatalf("sample %d: %+v after %+v", i, s, seen[max(i-1, 0)])
+		}
+	}
+	if last := seen[len(seen)-1]; last.p == seen[0].p {
+		t.Fatalf("progress never moved: %+v", last)
+	}
+	t.Logf("%d samples, %d‰ -> %d‰", len(seen), seen[0].p, seen[len(seen)-1].p)
 }

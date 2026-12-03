@@ -171,9 +171,12 @@ class CalcSurfaceView @JvmOverloads constructor(context: Context, attrs: Attribu
         var statInstr = 0L          // emulated instructions this window
         var statStepNs = 0L         // wall-time spent inside step()
         var statDrops = 0           // times the debt was dropped (phone couldn't keep up)
-        var statExecuted0 = NativeBridge.executed()
+        // the core's counters wait for the machine: not while an install holds it (the threads
+        // start again when the surface comes back from the file picker, mid-install)
+        var statExecuted0 = if (NativeBridge.busy) 0L else NativeBridge.executed()
         while (running) {
-            if (!emulatorReady) {
+            // An install holds the machine (NativeBridge.busy): step() would only wait for it.
+            if (!emulatorReady || NativeBridge.busy) {
                 sleepNs(CHUNK_NS)
                 due = System.nanoTime()
                 continue
@@ -221,17 +224,36 @@ class CalcSurfaceView @JvmOverloads constructor(context: Context, attrs: Attribu
         hint?.close()
     }
 
+    /** Blits [bmp] (the last frame pulled from the core) to the surface. Render thread only. */
+    private fun drawFrame() {
+        val c = holder.lockCanvas() ?: return
+        try {
+            c.drawColor(Color.BLACK)
+            if (!dst.isEmpty) c.drawBitmap(bmp, src, dst, paint)
+        } finally {
+            holder.unlockCanvasAndPost(c)
+        }
+    }
+
     private fun renderLoop() {
         var statWindowStartNs = System.nanoTime()
         var statBlitNs = 0L         // wall-time spent pulling+blitting the frame
         var statFrames = 0          // render-loop iterations this window
         var statDrawn = 0           // frames actually blitted (panel changed or surface did)
-        var statPushes0 = NativeBridge.pushes() // LCD frame pushes at window start (= OS redraws)
+        var statPushes0 = if (NativeBridge.busy) 0L else NativeBridge.pushes() // LCD frame pushes at window start (= OS redraws)
         var drawnGen = -1L          // panel generation of the last blitted frame
         var changedNs = 0L          // when the panel last changed
         while (running) {
             val t0 = System.nanoTime()
-            if (emulatorReady) {
+            if (emulatorReady && NativeBridge.busy) {
+                // An install holds the machine: the core would make us wait for it, and a surface
+                // re-created meanwhile (back from the file picker) would stay black. Show the last
+                // frame instead, under MainActivity's install overlay.
+                if (needsRedraw) {
+                    needsRedraw = false
+                    drawFrame()
+                }
+            } else if (emulatorReady) {
                 val gen = NativeBridge.frameGen()
                 if (gen != drawnGen) changedNs = t0
                 // Keep drawing every frame for a while after a change: a surface that is only
@@ -242,22 +264,14 @@ class CalcSurfaceView @JvmOverloads constructor(context: Context, attrs: Attribu
                     drawnGen = gen
                     NativeBridge.framebufferRGBA(buf)
                     bmp.copyPixelsFromBuffer(ByteBuffer.wrap(buf))
-                    val c = holder.lockCanvas()
-                    if (c != null) {
-                        try {
-                            c.drawColor(Color.BLACK)
-                            if (!dst.isEmpty) c.drawBitmap(bmp, src, dst, paint)
-                        } finally {
-                            holder.unlockCanvasAndPost(c)
-                        }
-                    }
+                    drawFrame()
                     statBlitNs += System.nanoTime() - t0
                     statDrawn++
                 }
                 statFrames++
             }
             val winNs = System.nanoTime() - statWindowStartNs
-            if (winNs >= 1_000_000_000L && statFrames > 0) {
+            if (winNs >= 1_000_000_000L && statFrames > 0 && !NativeBridge.busy) {
                 val pushes = NativeBridge.pushes()
                 Log.i(
                     "cg50-perf",

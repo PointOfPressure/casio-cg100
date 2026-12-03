@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+	"sync/atomic"
 )
 
 const (
@@ -15,6 +16,54 @@ const (
 	installBudget = 2_000_000_000
 	maxAddinSize  = 2 << 20 // the OS's own limit for a .g3a (FUN_8002d1a4 skips larger files)
 )
+
+// installProgress is how far InstallAddin / InstallFile have got, for a host to show while the
+// install holds e.mu. Almost all of the time goes into Bfile_CreateEntry_OS, which prepares the
+// whole file's space before a byte is written (C47's 1.38 MB: 454 of 510 M instructions on OS
+// 3.80, more on 3.60), so the measure is instructions run against an estimate from the size;
+// stepLocked publishes the machine's clock while an install runs.
+type installProgress struct {
+	active  atomic.Bool
+	cycles  atomic.Uint64 // the machine's clock (cpu.cycles), published by stepLocked
+	start   atomic.Uint64 // the clock when the install took the machine
+	expect  atomic.Uint64 // the instructions it is expected to take
+	written atomic.Bool   // the file is written; only the add-in list rebuild is left
+}
+
+// installCost estimates an install's instructions from the size, as measured with C47.g3a
+// (1.38 MB): ~830 M on OS 3.60 (whose MAIN MENU we step out of and back into), ~510 M on OS
+// 3.80. Slightly high on purpose, so the bar ends near 90 % rather than waiting at its cap.
+func (e *Emulator) installCost(size int) uint64 {
+	if v := e.mem.osv; v.menuFlag != 0 && e.mem.R32(v.menuFlagRef) == v.menuFlag {
+		return 150_000_000 + uint64(size)*560 // 3.60 (and the fx-CG10/20 OS)
+	}
+	return 40_000_000 + uint64(size)*370
+}
+
+// InstallProgress reports a running install: permille, an estimate that never reaches 1000
+// before the install ends (-1 when none runs), and whether the file is already written (only
+// the MAIN MENU's add-in list is being rebuilt). Safe from any goroutine while an install
+// runs: it does not wait for the machine.
+func (e *Emulator) InstallProgress() (permille int, written bool) {
+	p := &e.progress
+	if !p.active.Load() {
+		return -1, false
+	}
+	ran := p.cycles.Load() - p.start.Load()
+	return int(min(ran*1000/max(p.expect.Load(), 1), 990)), p.written.Load()
+}
+
+// installStart begins the progress measure. Caller holds e.mu.
+func (e *Emulator) installStart(size int) {
+	p := &e.progress
+	p.written.Store(false)
+	p.expect.Store(e.installCost(size))
+	p.start.Store(e.cpu.cycles)
+	p.cycles.Store(e.cpu.cycles)
+	p.active.Store(true)
+}
+
+func (e *Emulator) installEnd() { e.progress.active.Store(false) }
 
 // InstallAddin writes g3a to \\fls0\<name> (replacing a file of that name) and refreshes the
 // MAIN MENU's add-in list. name is a plain file name such as "DASM.g3a". It works at the MAIN
@@ -25,6 +74,8 @@ func (e *Emulator) InstallAddin(name string, g3a []byte) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.installStart(len(g3a))
+	defer e.installEnd()
 	// a key or a timer may have just woken it: give it a moment to go back to sleep
 	for i := 0; i < 50 && !e.cpu.sleeping; i++ {
 		e.stepLocked(1_000_000)
@@ -44,6 +95,7 @@ func (e *Emulator) InstallAddin(name string, g3a []byte) error {
 	if err := e.writeFile(name, g3a); err != nil {
 		return err
 	}
+	e.progress.written.Store(true)
 	if r, err := e.syscall(sysAddinTableBuild, installBudget); err != nil || r != 0 {
 		return osErr("add-in table rebuild", int32(r), err)
 	}
@@ -61,6 +113,8 @@ func (e *Emulator) InstallFile(name string, data []byte) error {
 	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.installStart(len(data))
+	defer e.installEnd()
 	for i := 0; i < 50 && !e.cpu.sleeping; i++ {
 		e.stepLocked(1_000_000)
 	}
