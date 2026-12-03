@@ -36,7 +36,7 @@ const appName = "CG50 Studio"
 
 // version is the app's version (also wails.json's productVersion); release builds set it
 // with -ldflags "-X main.version=…".
-var version = "0.2.1"
+var version = "0.2.2"
 
 func main() {
 	front, err := fs.Sub(assets, "frontend")
