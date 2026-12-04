@@ -9,7 +9,56 @@
   pending, so the next session can continue without being reminded.
 ============================================================================= -->
 
-> ## ⏯ RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
+> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.28 = c47-cg issue #3: MENU fails after 60+ min off; the OS's deep standby)
+>
+> **The issue (fxprgm/c47-cg#3, OS 3.81 real unit):** C47 off with SHIFT+AC/ON; after 5 min off,
+> AC/ON then MENU works; after **70 min** off the MAIN MENU flashes and C47 comes back, every time
+> (only RESTART gets out). **Reproduced here on 3.60 and the cause found; no fix in c47-cg yet.**
+>
+> **What the OS does (3.60 addresses; 3.80/3.81 differ — find them again there):**
+> - Power-off is a `sleep` in PowerOff (0xA00208EA in the boot code, pr 0xA0020938). After **60 min
+>   off** (a duration: switching off at 00:30 still changes at minute 60, at 01:30) the OS moves to
+>   **R-standby**: loop 0x801dff06 in FUN_801dfe90 (sets SR 0x700000f0, VBR 0x80020f00, saves INTC
+>   IPR/IMR via 0x801dfc88 into 0xFD8018F0, masks KEYSC at the INTC: 0x801dedd2 → IMR5 0xA4080094 =
+>   0x80, IPR5 0xA4080014 &= 0x0fff; KEYSC 0xA44B0010 = 0 then 0x200 via 0x801e5e04), writes **STBCR
+>   0xA4150020 = 0x21** and calls **0x802ea9dc**: BAR 0xA4150040 = 0x802eaa2a, all registers saved
+>   at 0xFD802420 (r15 kept at 0xFD8024A8), `sleep` at 0x802eaa28. Wake: 0x802eaa2a clears STBCR bit
+>   5, BAR = 0xA0000000, WDT 0xA4520004 = 0xA507, restores registers; the loop's wake checks are
+>   0x801e59f4 (r0≠0 → 4) and 0x801df090 (bits &7).
+> - Leaving it, **0x801dfe4a**: boot helper 0xA00202D4(0xFD804000), 0x801deca4, **0x801decaa(1)**
+>   (0xFD8017DC = 1, the warm flag), **0x801decc6(1) (0xFD8018D8 = 1)**, 0x801ded04, 0x800c4bac,
+>   then EXPEVT 0xFF000024 = 0xCA02, INTEVT = 0, SR |= 0x100000f0, `jmp 0xA0020008`: a **warm
+>   restart** that **relaunches the running add-in from scratch** (C47 shows "Backup restored").
+> - **The bug:** the MAIN MENU (FUN_8036427a, opened by gint_osmenu through the internal
+>   SaveAndOpenMainMenu 0x80363d64 found via syscall 0x1E58; flag byte 0x8C0A3041) starts with
+>   `app = *0xFD8018DC` (0x802ae6f6) and `flag = (*0xFD8018D8 == 1 && *0xFD8018D4 == 0xCA02)`
+>   (0x802b0e22 → 0x801decc0, 0x802ae6f0). With the flag set it jumps to LAB_80364664 and launches
+>   app `*0xFD8018DC` (0x23 = C47's slot) through 0x80363312; C47 is already running, the launch
+>   returns 3 and the menu returns → the flash. **0xFD8018D8 is cleared only by the OS's own key
+>   wait** (FUN_802ae790 = **syscall 0x1834**, and FUN_802b0e7e): built-in apps and GetKey add-ins
+>   clear it at their first key wait; a gint add-in never runs it, so it stays 1 for good. Every
+>   gint add-in is affected, not only C47. **Proof:** writing 0 to 0xFD8018D8 before MENU → the
+>   MAIN MENU opens and stays.
+>
+> **Emulator fixes (this commit):** (1) `gtimer.go`: ETMU5 reads TSTR=1 / TCOR=0xFFFFFFFF until
+> software programs it (gint saved and restored it stopped; PowerOff's delay 0x803742f8, which
+> polls ETMU5 TCNT 0xA44D00D8, then hung on the CASIO logo). (2) `mmio.go`: a KEYSC key detect
+> wakes the CPU while STBCR bit 5 (R-standby) is set — the OS masks the KEYSC IRQ there; the CPU
+> resumes after its `sleep` = BAR (the TLB/cache loss of R-standby is not modelled). Full suite
+> green; a bare-OS check (MAIN MENU off 70 min, AC/ON → MAIN MENU, keys work) passes.
+> **Probe `emu_go/c47_suspend_probe_test.go`** (probe tag): `TestC47Suspend` (C47_G3A, C47_OFF_MIN
+> default 70, C47_START "hh:mm", C47_TRACE=<file> callees after MENU, C47_CLEAR18D8=1, C47_DIAG=1)
+> and `TestMenuLongStandby`. 70 emulated minutes take ~15 s. Images: the private repo
+> **fxprgm/cg-flashfile** (README) has the firmware; C47.g3a from c47-cg's releases.
+>
+> **Next:** (1) fix in c47-cg (`src/plat_gint.c` plat_os_menu): make the OS run its own key wait
+> once before the menu — gint's old osmenu path (timer + `__PutKeyCode` MENU + `__GetKeyWait`,
+> see gint src/kernel/osmenu.c) or syscall 0x1834 inside a world switch — rather than poking
+> 0xFD8018D8 (a private address that moves between OS versions); test with TestC47Suspend.
+> (2) Check the same on the 3.80.0 / 3.80.1 stand-ins (new addresses). (3) Then tell the reporter;
+> the fix belongs in gint too (gint_osmenu), for all gint add-ins.
+>
+> ## ⏯ (prev) RESUME HERE (last session end: 2026-11-23, cont.27 = C47 (R47 firmware) as a gint add-in, fxprgm/c47-cg; runs in this emulator)
 >
 > **New project, its own repo: fxprgm/c47-cg** — the C47 RPN calculator firmware (GPL-3,
 > gitlab.com/rpncalculators/c43), built as for the R47, ported to the CG50 as a gint add-in

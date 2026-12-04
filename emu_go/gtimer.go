@@ -192,6 +192,18 @@ func (e *etmuCounter) read(va, size uint32) uint32 {
 	if (off == 0xD8 || off == 0xC8) && !e.ch[5].owned {
 		return e.legacy()
 	}
+	// Until software programs it, ETMU5 is the OS's free-running clock (the OS only reads its
+	// count, e.g. the delay 0x803742f8 in PowerOff): it reads as started, TCOR all ones. gint
+	// saves these at start and restores them on every world switch; reading TSTR as 0 made it
+	// restore a stopped timer, and the OS then hung in that delay (c47-cg issue #3, 2026-12-04).
+	if !e.ch[5].owned {
+		switch off {
+		case 0xD0:
+			return 1
+		case 0xD4:
+			return 0xFFFFFFFF
+		}
+	}
 	if off == 0xC8 {
 		return e.ch[5].cur(e.cycles(), e.div())
 	}

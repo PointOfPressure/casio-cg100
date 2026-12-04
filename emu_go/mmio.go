@@ -482,6 +482,7 @@ type MMIOBus struct {
 	ccn         *ccn           // MMU/cache control + UTLB (mmu.go)
 	wcount      map[string]int // if non-nil: MMIO writes per region (diagnostics)
 	rtc         *rtc           // real-time clock: calendar, 64 Hz counter, periodic IRQ (rtc.go)
+	cpg         *cpg           // clock pulse generator; STBCR (+0x20) selects the standby mode
 	instrPerSec uint64         // host throughput; converts cycles to time for RTC/ETMU/KEYSC
 	timerNext   uint64
 	timerTicks  uint64
@@ -564,6 +565,7 @@ func NewMMIOBus() *MMIOBus {
 	b.ccn = &ccn{base: newBase("CCN", 0xFF000000, 0x1000)}
 	b.cpuopm = &base{nm: "CPUOPM", bs: 0xFF2F0000, sz: 4, regs: map[uint32]uint32{}}
 	cpg := newCPG()
+	b.cpg = cpg
 	b.ubc = newUBC(cpg)
 	b.regions = []region{
 		b.cpuopm,
@@ -842,6 +844,14 @@ func (b *MMIOBus) FrameSAR() (uint32, bool) {
 // and request INTEVT 0x560. Gated by cpu.BL/IMASK in accept, so safe to free-run.
 func (b *MMIOBus) tick(cpu *CPU) {
 	b.keysc.tick(cpu)
+	// R-standby (STBCR bit 5): the OS's deep power-off after an hour off (0x801dfe90, the loop
+	// 0x801dff06 around the sleep in 0x802ea9dc) masks the KEYSC interrupt at the INTC, yet a
+	// key wakes the real calc: KEYSC releases the chip from standby itself. The CPU then starts
+	// at BAR (0xA4150040), which the OS set to the instruction after its `sleep`, so resuming
+	// there is the same (the TLB and cache that R-standby loses are not modelled).
+	if cpu.sleeping && b.cpg != nil && b.cpg.regs[0x20]&0x20 != 0 && b.keysc.flags&keyscFlagDetect != 0 {
+		cpu.sleeping = false
+	}
 	if b.timerPeriod == 0 {
 		return // pure-boot mode (goldens): no interrupt sources at all
 	}
