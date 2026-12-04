@@ -9,7 +9,7 @@
   pending, so the next session can continue without being reminded.
 ============================================================================= -->
 
-> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu)
+> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu; checked on OS 3.81)
 >
 > **The fix (c47-cg `src/plat_gint.c`, branch `claude/c47-cg-issue-3-agy7o1`, not merged yet):**
 > `plat_os_menu` runs, inside its world switch, **syscall 0x1834** and then `gint_osmenu_native()`.
@@ -27,6 +27,12 @@
 > MENU, and launches C47 with plain taps, since `atMainMenu` knows 3.60's flag only):
 > 3.60 32 MB dump: 70 min off → old build bounces back, fixed build stays, EXE back (stack kept),
 > MENU again stays; 5 min off unchanged. **3.80.1 stand-in: the same** (old fails, fix passes).
+> **OS 3.81 (the reporter's OS): the same** — old build bounces back, fixed build stays, EXE back,
+> MENU again. The 3.81 stand-in and how it was made: fxprgm/cg-flashfile, its README
+> (`casio/cg50/os_3.81/`). In 3.81: syscall table 0x806a3de0, **0x1834 → 0x802c229c (same
+> code)**, its flag setter 0x801e1b30 writes **0xFD8018D8** (unchanged), 0x12BF → 0x801e8de2,
+> 0x1E58 → 0x80378184, R-standby sleep 0x802ff92e; build stamp 2025.0304.1404 (issue #2's DateA).
+> Run: `CG50_FLASH=<cg-flashfile>/casio/cg50/os_3.81/standin_381_32mb.bin CG50_STATE=warm`.
 > TestC47 (start, keys, MENU and back, SHIFT+AC/ON off and on, relaunch "Backup restored"): fine.
 > **3.80.0 stand-in: C47 never starts** (old and fixed builds alike): the launcher 0x80376544
 > compares app names from the table at RAM 0x8C0CBDA0[slot] with "@SIMCALC" etc. and C47's entry
@@ -34,8 +40,7 @@
 > (35th) launches. 3.80.1 over the same storage works. Not looked at further (a stand-in quirk or
 > an icon-count limit of 3.80.0?).
 >
-> **Next:** merge c47-cg's branch, release by hand, the user answers the reporter (OS 3.81: no
-> image here to check). Optionally: 3.80 entries in `osAddrs` (menuFlag/menuFlagRef) so
+> **Next:** merge c47-cg's branch, release by hand, the user answers the reporter. Optionally: 3.80 entries in `osAddrs` (menuFlag/menuFlagRef) so
 > `atMainMenu` and Studio's installs work there; the 3.80.0 launch fault above.
 >
 > ## ⏯ (prev) RESUME HERE (last session end: 2026-12-04, cont.28 = c47-cg issue #3: MENU fails after 60+ min off; the OS's deep standby)
