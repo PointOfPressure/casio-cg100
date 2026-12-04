@@ -9,6 +9,8 @@ package cg50emu
 //   C47_G3A      the .g3a
 //   C47_OFF_MIN  minutes off (default 70)
 //   C47_START    "hh:mm" clock time to switch off at (default: whatever the state has)
+//   CG50_FLASH, CG50_STATE  the flash image and its save-state; CG50_STATE=warm boots the
+//                image instead (warm, to the MAIN MENU), e.g. the OS 3.80 stand-ins
 //   go -C emu_go test -tags probe -run 'TestC47Suspend$' -count=1 -v .
 
 import (
@@ -27,16 +29,23 @@ func TestC47Suspend(t *testing.T) {
 	if err != nil {
 		t.Skip("no 32 MB flash image")
 	}
-	st, err := os.ReadFile(envOr("CG50_STATE", "../os/flash_dump/cg50_state_32mb.bin"))
-	if err != nil {
-		t.Skip("no 32 MB save-state")
-	}
 	offMin := 70
 	fmt.Sscanf(os.Getenv("C47_OFF_MIN"), "%d", &offMin)
 
 	e := NewEmulator(flash)
-	if err := e.Resume(st); err != nil {
-		t.Fatal(err)
+	if os.Getenv("CG50_STATE") == "warm" {
+		// no save-state (e.g. the 3.80 stand-ins): a warm boot to the MAIN MENU
+		e.SetWarmBoot()
+		e.Step(1_500_000_000)
+		c47Panel(t, e, "c47off_boot")
+	} else {
+		st, err := os.ReadFile(envOr("CG50_STATE", "../os/flash_dump/cg50_state_32mb.bin"))
+		if err != nil {
+			t.Skip("no 32 MB save-state")
+		}
+		if err := e.Resume(st); err != nil {
+			t.Fatal(err)
+		}
 	}
 	const ips = 70_000_000
 	e.SetInstrPerSecond(ips)
@@ -52,7 +61,25 @@ func TestC47Suspend(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.Step(20_000_000)
-	c47Launch(s)
+	if os.Getenv("CG50_STATE") == "warm" {
+		// the emulator knows the in-main-menu flag of 3.60 only (atMainMenu): plain taps
+		// (1 = Run-Matrix, MENU back on its icon, LEFT wraps to the last icon = C47, EXE)
+		for _, k := range [][2]uint32{rc1, rcMENU, rcLEFT} {
+			e.InjectKey(k[0], k[1])
+			e.Step(150_000_000)
+		}
+		e.InjectKey(rcEXE[0], rcEXE[1])
+		for n := 0; e.cpu.pc != 0x00300000; n++ {
+			if n > 300_000_000 || e.Fault() != "" {
+				c47Panel(t, e, "c47off_nostart")
+				t.Fatalf("C47 never started (%s)", e.Fault())
+			}
+			e.Step(1)
+		}
+		e.Step(300_000_000)
+	} else {
+		c47Launch(s)
+	}
 
 	clock := func() string {
 		r := e.mmio.rtc
@@ -198,6 +225,21 @@ func TestC47Suspend(t *testing.T) {
 	if share > 0.5 || share2 > 0.5 {
 		t.Errorf("MENU did not stay in the main menu (add-in code %.0f%% / %.0f%% of samples)", share*100, share2*100)
 	}
+
+	// back into C47 (its icon is still the selected one), a key, and MENU once more
+	tap("EXE")
+	e.Step(2 * ips)
+	if back := where("EXE in the main menu"); back < 0.5 {
+		t.Errorf("EXE on C47's icon did not return to C47 (add-in code %.0f%%)", back*100)
+	}
+	tap("3")
+	shot("back")
+	tap("MENU")
+	e.Step(3 * ips)
+	if again := where("MENU again"); again > 0.5 {
+		t.Errorf("the second MENU did not stay in the main menu (add-in code %.0f%%)", again*100)
+	}
+	shot("menu_again")
 	if f := e.Fault(); f != "" {
 		t.Fatal(f)
 	}

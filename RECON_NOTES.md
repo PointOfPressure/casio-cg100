@@ -9,7 +9,36 @@
   pending, so the next session can continue without being reminded.
 ============================================================================= -->
 
-> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.28 = c47-cg issue #3: MENU fails after 60+ min off; the OS's deep standby)
+> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu)
+>
+> **The fix (c47-cg `src/plat_gint.c`, branch `claude/c47-cg-issue-3-agy7o1`, not merged yet):**
+> `plat_os_menu` runs, inside its world switch, **syscall 0x1834** and then `gint_osmenu_native()`.
+> 0x1834 (FUN_802ae790 on 3.60, 0x802c0818 on 3.80.0/3.80.1, same code) is the OS's short key
+> wait, called on every pass of GetKeyWait (0x12BF, call at 0x801e6214 between 0x183D(0x80,0) and
+> 0x183E(0x80,1)): if 0x802b0e22 (0xFD8018D8 == 1 && 0xFD8018D4 == 0xCA02) it finishes the resume
+> (reads 0xFD8018E0, clears 0xFD8018D8, ...); then it reads the keyboard (0x16F5 = 0x80295128) and
+> with no key down sleeps (0x802ae742: RTC RCR2 0xA413FEDE PES = 1/2 s, `sleep`), so it returns
+> within half a second. No address of the OS's in C47. The IL RAM words (0xFD8017DC, 0xFD8018D4/D8/
+> DC) are the same on 3.80. Draft for gint (all gint add-ins have the bug): c47-cg
+> `docs/gint-osmenu-report.md`.
+>
+> **Checked with `TestC47Suspend`** (now also: EXE on C47's icon must come back into C47, then a
+> second MENU must stay; `CG50_STATE=warm` boots an image with no save-state, warm, to the MAIN
+> MENU, and launches C47 with plain taps, since `atMainMenu` knows 3.60's flag only):
+> 3.60 32 MB dump: 70 min off → old build bounces back, fixed build stays, EXE back (stack kept),
+> MENU again stays; 5 min off unchanged. **3.80.1 stand-in: the same** (old fails, fix passes).
+> TestC47 (start, keys, MENU and back, SHIFT+AC/ON off and on, relaunch "Backup restored"): fine.
+> **3.80.0 stand-in: C47 never starts** (old and fixed builds alike): the launcher 0x80376544
+> compares app names from the table at RAM 0x8C0CBDA0[slot] with "@SIMCALC" etc. and C47's entry
+> is 0x1e531e53 → read unmapped in strcmp 0x8002c4ee. C47 is the 36th icon of that dump; Dasm
+> (35th) launches. 3.80.1 over the same storage works. Not looked at further (a stand-in quirk or
+> an icon-count limit of 3.80.0?).
+>
+> **Next:** merge c47-cg's branch, release by hand, the user answers the reporter (OS 3.81: no
+> image here to check). Optionally: 3.80 entries in `osAddrs` (menuFlag/menuFlagRef) so
+> `atMainMenu` and Studio's installs work there; the 3.80.0 launch fault above.
+>
+> ## ⏯ (prev) RESUME HERE (last session end: 2026-12-04, cont.28 = c47-cg issue #3: MENU fails after 60+ min off; the OS's deep standby)
 >
 > **The issue (fxprgm/c47-cg#3, OS 3.81 real unit):** C47 off with SHIFT+AC/ON; after 5 min off,
 > AC/ON then MENU works; after **70 min** off the MAIN MENU flashes and C47 comes back, every time
