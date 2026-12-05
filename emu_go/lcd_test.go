@@ -51,6 +51,47 @@ func TestLCDWindowStream(t *testing.T) {
 	}
 }
 
+// GRAM byte writes (issue #6): the OS sends the graph area while it plots, and a redrawn line
+// of the Program editor, as two byte writes a pixel (high, low); a 32-bit write is two pixels.
+// Each byte used to land as a pixel of its own: half-width frames in blue (0x00FF).
+func TestLCDByteAndLongWrites(t *testing.T) {
+	b := NewMMIOBus()
+	l := b.lcd
+	sel := func(i uint32) { b.Write(0xA405013C, 1, 0); b.Write(0xB4000000, 2, i); b.Write(0xA405013C, 1, 0x10) }
+	put := func(i, v uint32) { sel(i); b.Write(0xB4000000, 2, v) }
+	put(0x003, 0x00A0)
+	put(0x210, 10)
+	put(0x211, 13)
+	put(0x212, 20)
+	put(0x213, 20)
+	put(0x200, 0)
+	put(0x201, 0)
+	sel(0x202)
+	b.Write(0xB4000000, 1, 0xFF) // white, a byte at a time
+	b.Write(0xB4000000, 1, 0xFF)
+	b.Write(0xB4000000, 1, 0x07) // cyan-ish 0x07FF
+	b.Write(0xB4000000, 1, 0xFF)
+	b.Write(0xB4000000, 4, 0xF800001F) // red, then blue
+	want := map[int]uint16{13: 0xFFFF, 12: 0x07FF, 11: 0xF800, 10: 0x001F}
+	for h, c := range want {
+		if got := l.gram[20*panelW+h]; got != c {
+			t.Errorf("GRAM(H=%d) = %#04x, want %#04x", h, got, c)
+		}
+	}
+	// a new index write drops a lone first byte
+	put(0x200, 0)
+	put(0x201, 0)
+	sel(0x202)
+	b.Write(0xB4000000, 1, 0x12)
+	put(0x200, 0)
+	put(0x201, 0)
+	sel(0x202)
+	b.Write(0xB4000000, 2, 0x1234)
+	if got := l.gram[20*panelW+13]; got != 0x1234 {
+		t.Errorf("after a lone byte and an index write: GRAM(H=13) = %#04x, want 0x1234", got)
+	}
+}
+
 // DrawFrame (0x800561EE) paints the frame around the OS's area with a DMA fill: a fixed
 // source (CHCR.SM=0) of 32 bytes of the frame colour, repeated into the LCD data port
 // (FUN_800562A2). The source must not advance into the memory after it, and a fill is not a

@@ -44,6 +44,9 @@ type lcd struct {
 	h, v uint32 // GRAM address counter
 	gram []uint16
 	gen  uint64 // bumped on every GRAM write: a host skips redrawing an unchanged frame
+	// GRAM byte writes: the first byte of a pixel, waiting for the second (issue #6)
+	hi   uint16
+	half bool
 }
 
 func newLCD(pfc *base) *lcd {
@@ -90,10 +93,34 @@ func (l *lcd) read(va, size uint32) uint32 {
 	return uint32(l.reg[l.idx])
 }
 
+// GRAM data (R202) arrives 16 bits a pixel, but also a byte at a time: the OS sends the
+// graph area that way while it plots (Graph, after each function) and a redrawn line of the
+// Program editor, high byte then low byte, two writes a pixel. Each byte taken as a pixel
+// gave a frame at half width in the wrong colours (white 0xFF,0xFF as two 0x00FF blues)
+// until the next DMA push (issue #6). A 32-bit write is two pixels, high half first.
 func (l *lcd) write(va, size, val uint32) {
 	if !l.rs() {
 		l.idx = val & (lcdReg - 1)
+		l.half = false
 		return
+	}
+	if l.idx == 0x202 {
+		switch size {
+		case 1:
+			if !l.half {
+				l.hi, l.half = uint16(val&0xFF), true
+				return
+			}
+			l.half = false
+			l.pixel(l.hi<<8 | uint16(val&0xFF))
+			return
+		case 4:
+			l.half = false
+			l.pixel(uint16(val >> 16))
+			l.pixel(uint16(val))
+			return
+		}
+		l.half = false
 	}
 	l.data(uint16(val))
 }
