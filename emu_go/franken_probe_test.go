@@ -6,7 +6,8 @@ package cg50emu
 // for porting work (first user: Frankenstein, FRANKEN.g3a). Installs the add-in through the OS,
 // starts it from its (last) MAIN MENU icon, plays a key script and saves the LCD panel
 // (396x224 PNG) at the script's "shot" steps.
-//   FRANKEN_G3A    the .g3a (default ../../frankenstein-cg50/cgos/FRANKEN.g3a)
+//   FRANKEN_G3A    the .g3a (default ../../frankenstein-cg50/cgos/FRANKEN.g3a); "none": no add-in,
+//                  the keys start at the MAIN MENU (the OS's own apps)
 //   FRANKEN_FILES  optional comma list of data files to copy to \\fls0 before the launch
 //   FRANKEN_OUT    the directory for the PNGs (default: $TMPDIR/franken)
 //   FRANKEN_KEYS   comma list of steps (default "wait:3000,shot:end"):
@@ -21,6 +22,8 @@ package cg50emu
 //                  of c47_probe_test.go (x^2 ^ X log ab/c ( ) -> (-) x10 * / + - .)
 //   FRANKEN_BOOT_MS  emulated ms between the add-in's entry point and the first shot "start"
 //                    (default 1500)
+//   CG50_STATE=warm  no save-state: a warm boot to the MAIN MENU (e.g. the 3.80/3.81 stand-ins)
+//   FRANKEN_HLE=1  the native blitter on (hle.go), as the Android app runs
 //   FRANKEN_TIMEOUT  wall-clock limit in seconds (default 600): the script stops there
 //   FRANKEN_EXC=0    do not watch for bad exceptions (they are watched by default)
 //   FRANKEN_STACK    lo-hi in hex: paint that RAM at the entry point, log how deep the stack went
@@ -86,17 +89,24 @@ func frankenEnvInt(name string, def int) int {
 
 func TestFranken(t *testing.T) {
 	path := envOr("FRANKEN_G3A", "../../frankenstein-cg50/cgos/FRANKEN.g3a")
-	g3a, err := os.ReadFile(path)
-	if err != nil {
-		t.Skip("no add-in: ", err)
+	osOnly := path == "none" // no add-in: the key script starts at the MAIN MENU
+	var g3a []byte
+	var err error
+	if !osOnly {
+		if g3a, err = os.ReadFile(path); err != nil {
+			t.Skip("no add-in: ", err)
+		}
 	}
 	flash, err := os.ReadFile(envOr("CG50_FLASH", "../os/flash_dump/flash_full_32mb.bin"))
 	if err != nil {
 		t.Skip("no 32 MB flash image (CG50_FLASH)")
 	}
-	st, err := os.ReadFile(envOr("CG50_STATE", "../os/flash_dump/cg50_state_32mb.bin"))
-	if err != nil {
-		t.Skip("no 32 MB save-state (CG50_STATE)")
+	warm := os.Getenv("CG50_STATE") == "warm" // no save-state (other OS versions): a warm boot
+	var st []byte
+	if !warm {
+		if st, err = os.ReadFile(envOr("CG50_STATE", "../os/flash_dump/cg50_state_32mb.bin")); err != nil {
+			t.Skip("no 32 MB save-state (CG50_STATE)")
+		}
 	}
 	out := envOr("FRANKEN_OUT", filepath.Join(os.TempDir(), "franken"))
 	if err := os.MkdirAll(out, 0o755); err != nil {
@@ -109,15 +119,23 @@ func TestFranken(t *testing.T) {
 	wall := time.Now()
 
 	e := NewEmulator(flash)
-	if err := e.Resume(st); err != nil {
+	if warm {
+		e.SetWarmBoot()
+		e.Step(1_500_000_000)
+	} else if err := e.Resume(st); err != nil {
 		t.Fatal(err)
 	}
 	e.SetInstrPerSecond(frankenIPS)
+	if os.Getenv("FRANKEN_HLE") == "1" { // the native blitter, as the Android app runs
+		t.Logf("HLE blitter on: %v", e.EnableHLE(true))
+	}
 	e.Step(20_000_000)
 	s := &rcSession{t, e}
 	name := filepath.Base(path)
-	if err := e.InstallAddin(name, g3a); err != nil {
-		t.Fatal("install: ", err)
+	if !osOnly {
+		if err := e.InstallAddin(name, g3a); err != nil {
+			t.Fatal("install: ", err)
+		}
 	}
 	for _, f := range strings.Split(os.Getenv("FRANKEN_FILES"), ",") {
 		if f == "" {
@@ -132,19 +150,35 @@ func TestFranken(t *testing.T) {
 		}
 	}
 	e.Step(20_000_000)
-	t.Logf("installed %s (%d bytes), launching its icon (the last one)", name, len(g3a))
-
-	// launch: '1' + MENU puts the cursor on the first icon, LEFT wraps to the last, EXE
-	s.launch(-1)
 	start := e.Cycles()
-	for n := 0; e.cpu.pc != 0x00300000; n++ {
-		if n > 300_000_000 || e.Fault() != "" {
-			frankenShot(t, e, out, "nostart")
-			t.Fatalf("the add-in never started (pc %08x, fault %q)", e.cpu.pc, e.Fault())
+	if osOnly {
+		if !warm { // a warm boot ends at the MAIN MENU; the save-state does not
+			s.home() // '1', MENU: the cursor on the first icon
 		}
-		e.Step(1)
+		start = e.Cycles()
+		t.Logf("no add-in (FRANKEN_G3A=none): the keys start at the MAIN MENU")
+	} else {
+		t.Logf("installed %s (%d bytes), launching its icon (the last one)", name, len(g3a))
+		// launch: '1' + MENU puts the cursor on the first icon, LEFT wraps to the last, EXE
+		if warm { // atMainMenu knows 3.60's flag only: plain taps
+			for _, k := range [][2]uint32{rc1, rcMENU, rcLEFT} {
+				e.InjectKey(k[0], k[1])
+				e.Step(150_000_000)
+			}
+			e.InjectKey(rcEXE[0], rcEXE[1])
+		} else {
+			s.launch(-1)
+		}
+		start = e.Cycles()
+		for n := 0; e.cpu.pc != 0x00300000; n++ {
+			if n > 300_000_000 || e.Fault() != "" {
+				frankenShot(t, e, out, "nostart")
+				t.Fatalf("the add-in never started (pc %08x, fault %q)", e.cpu.pc, e.Fault())
+			}
+			e.Step(1)
+		}
+		t.Logf("entry point reached %.2f emulated s after EXE", float64(e.Cycles()-start)/frankenIPS)
 	}
-	t.Logf("entry point reached %.2f emulated s after EXE", float64(e.Cycles()-start)/frankenIPS)
 
 	// FRANKEN_STACK=lo-hi (hex, e.g. 8C780000-8C7FFF00): paint that RAM now, and log at the end
 	// how deep the add-in's stack went into it (Frankenstein runs main() on 0x8C780000..0x8C800000)
