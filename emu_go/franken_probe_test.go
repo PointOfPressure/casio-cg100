@@ -152,8 +152,8 @@ func TestFranken(t *testing.T) {
 	e.Step(20_000_000)
 	start := e.Cycles()
 	if osOnly {
-		if !warm { // a warm boot ends at the MAIN MENU; the save-state does not
-			s.home() // '1', MENU: the cursor on the first icon
+		if !warm && OSSupported(flash) { // a warm boot ends at the MAIN MENU; a save-state may not
+			s.home() // '1', MENU: the cursor on the first icon (atMainMenu knows 3.60 only)
 		}
 		start = e.Cycles()
 		t.Logf("no add-in (FRANKEN_G3A=none): the keys start at the MAIN MENU")
