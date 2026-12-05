@@ -9,7 +9,28 @@
   pending, so the next session can continue without being reminded.
 ============================================================================= -->
 
-> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu; checked on OS 3.81)
+> ## ⏯ RESUME HERE (last session end: 2026-12-05, cont.30 = issue #6 fixed: GRAM byte writes; v0.2.3 released)
+>
+> **Issue #6 (brief blue, garbled, half-width picture in Graph mode):** while it plots, the OS sends
+> the graph area to GRAM (R202) with **byte writes**, high byte then low byte, two per pixel (window
+> h 6-389, v 24-215, entry mode 0x00A0, ~74k byte writes per function drawn). `lcd.write` took each
+> as a whole pixel (white became two 0x00FF blue pixels); the next full DMA push hid it. Fixed in
+> `emu_go/lcd.go` (byte pairs make one pixel, an index write drops a lone first byte, a 32-bit write
+> is two pixels high half first), test `TestLCDByteAndLongWrites`. Checked with 50-100 ms shot films
+> of F6 DRAW on 3.60 (HLE on/off) and 3.81. The Python oracle models LCD registers only, so no
+> golden changed. **Not reproduced:** the user's Program-editor shot (a line as a blue speckled bar,
+> same signature): scrolling 12-20 line programs up/down on 3.60 and 3.80, the program list and
+> running a program gave 0 byte writes. Next: find which editor action sends bytes (count writes to
+> R202 by size while trying keys) if it is seen again.
+>
+> **Probes:** `TestFranken` (franken_probe_test.go, tag `probe`) also runs the OS's own apps
+> (`FRANKEN_G3A=none`), warm boots (`CG50_STATE=warm`), `FRANKEN_HLE=1`, `FRANKEN_STACK=lo-hi`;
+> `TestHLEBlitKeys` (hle_keys_probe_test.go) diffs the native blitter against the OS's on a key script.
+>
+> **v0.2.3 released** (tag on 6fdd18e): the #6 fix + cont.28/29 (gint power-off, deep-standby wake).
+> APK release-signed (cert 62b52466...). The user answers issue #6 themselves.
+>
+> ## ⏯ (prev) RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu; checked on OS 3.81)
 >
 > **The fix (c47-cg `src/plat_gint.c`, branch `claude/c47-cg-issue-3-agy7o1`, not merged yet):**
 > `plat_os_menu` runs, inside its world switch, **syscall 0x1834** and then `gint_osmenu_native()`.
