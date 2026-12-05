@@ -23,6 +23,7 @@ package cg50emu
 //                    (default 1500)
 //   FRANKEN_TIMEOUT  wall-clock limit in seconds (default 600): the script stops there
 //   FRANKEN_EXC=0    do not watch for bad exceptions (they are watched by default)
+//   FRANKEN_STACK    lo-hi in hex: paint that RAM at the entry point, log how deep the stack went
 //   CG50_FLASH, CG50_STATE  the 32 MB flash image and its save-state
 //   go -C emu_go test -tags probe -run 'TestFranken$' -count=1 -v .
 // The log ends with a summary: exceptions taken (address error, illegal instruction, TLB
@@ -68,6 +69,8 @@ var frankenBadExc = map[uint32]string{
 	0x0E0: "address error (read)", 0x100: "address error (write)", 0x120: "FPU exception",
 	0x180: "illegal instruction", 0x1A0: "slot illegal instruction",
 }
+
+const frankenPaint = 0xA5A5A5A5 // FRANKEN_STACK's paint
 
 func frankenPagingMiss(code, tea uint32) bool {
 	return (code == 0x040 || code == 0x060) && (tea>>20 >= 0x003 && tea < 0x00800000 || tea>>20 == 0x081)
@@ -142,6 +145,16 @@ func TestFranken(t *testing.T) {
 		e.Step(1)
 	}
 	t.Logf("entry point reached %.2f emulated s after EXE", float64(e.Cycles()-start)/frankenIPS)
+
+	// FRANKEN_STACK=lo-hi (hex, e.g. 8C780000-8C7FFF00): paint that RAM now, and log at the end
+	// how deep the add-in's stack went into it (Frankenstein runs main() on 0x8C780000..0x8C800000)
+	var stackLo, stackHi uint32
+	if v := os.Getenv("FRANKEN_STACK"); v != "" {
+		fmt.Sscanf(v, "%x-%x", &stackLo, &stackHi)
+		for a := stackLo; a < stackHi; a += 4 {
+			e.mem.W32(a, frankenPaint)
+		}
+	}
 
 	// bad exceptions stop the run; they are logged and the run goes on (the handler draws
 	// gint's panic screen or the OS's System ERROR, which the next shot shows)
@@ -282,6 +295,13 @@ func TestFranken(t *testing.T) {
 		where = "back at the MAIN MENU"
 	case in > 0:
 		where = fmt.Sprintf("in the add-in (%d%% of PC samples in its code)", in)
+	}
+	if stackLo != stackHi { // FRANKEN_STACK: the deepest word written since the paint
+		a := stackLo
+		for a < stackHi && e.mem.R32(a) == frankenPaint {
+			a += 4
+		}
+		t.Logf("STACK deepest write at %08x: %d bytes of %08x..%08x used", a, stackHi-a, stackLo, stackHi)
 	}
 	t.Logf("SUMMARY %s: %s; pc %08x pr %08x; %d bad exception(s) (%d paging TLB misses); %d shots in %s, last %s; "+
 		"%.1f emulated s in %.1f s wall%s", name, where, e.cpu.pc, e.cpu.pr, nCrash, paging, shots,
