@@ -44,6 +44,27 @@ var cg100Calls220 = osCalls{
 	sysBfileFindClose: 0x8039967c,
 }
 
+// The CPU clock. On the SH7305 Iφ = 32768 Hz × FLL × (STC + 1) / 2^(IFC + 1) (FLLFRQ 0xA4150050:
+// FLF bits 10-0, halved with SELXM bit 14; FRQCR 0xA4150000: STC bits 29-24, IFC bits 23-20;
+// gint src/cpg/cpg.c). OS 02.20 sets FLLFRQ 0x4384 and FRQCR 0x0F011112: 450 × 16 / 2 = 3600,
+// 117.96 MHz. CG100+'s Power Modes (clk1) change only the CPU's share, the peripheral and bus
+// clocks stay: Fast 0x1F011213 = 235.9 MHz, Battery Saver 0x0F111112 = 59 MHz. The fx-CG100
+// model runs that many more or fewer instructions per second of calculator time (timers, the
+// RTC and the key scan keep real time): an upper bound for Fast, whose real gain on code
+// waiting for flash or RAM is smaller and not measured yet.
+const cg100OSClock = 3600
+
+func cpuClock(frqcr, fllfrq uint32) uint64 {
+	fll := uint64(fllfrq & 0x7FF)
+	if fllfrq&0x4000 != 0 {
+		fll >>= 1
+	}
+	if fll == 0 {
+		fll = 450 // not written yet: the boot's own setting
+	}
+	return fll * (uint64(frqcr>>24&0x3F) + 1) >> (frqcr>>20&0xF + 1)
+}
+
 // cg100Image reports whether a flash image is for the fx-CG100: model "876" at 0x300.
 func cg100Image(img []byte) bool {
 	return len(img) >= 0x304 && string(img[0x300:0x303]) == "876"
@@ -72,6 +93,13 @@ func (b *MMIOBus) cg100Units() {
 	// come from the conversions it starts, as on the calculator.
 	b.periphIRQ.adcMode = true
 	b.lcd.dcs = &dcsPanel{id: dcsPanelID, xe: panelW - 1, ye: panelH - 1}
+	b.cpuScaled = true
+	b.cpg.onKick = func() {
+		if b.ipsBase == 0 {
+			b.ipsBase = b.instrPerSec // never set by a host: the default pace, at the OS's clock
+		}
+		b.SetInstrPerSecond(b.ipsBase)
+	}
 	b.regions = append(b.regions,
 		&base{nm: "A44C", bs: 0xA44C0000, sz: 0x1000, regs: map[uint32]uint32{}},
 		&base{nm: "SCIF", bs: 0xA4410000, sz: 0x1000, regs: map[uint32]uint32{}},

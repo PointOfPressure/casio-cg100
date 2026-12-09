@@ -164,3 +164,11 @@ func (e *Emulator) Asleep() bool {
 	defer e.mu.Unlock()
 	return e.cpu.sleeping
 }
+
+// InstrPerSecond is the current pace: instructions per second of calculator time (on the
+// fx-CG100 model, the host's pace scaled by the CPU clock the running code has set).
+func (e *Emulator) InstrPerSecond() uint64 {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.mmio.instrPerSec
+}

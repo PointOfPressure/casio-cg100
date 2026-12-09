@@ -38,9 +38,19 @@ func (b *base) write(va, size, val uint32) { b.regs[va-b.bs] = val }
 // FRQCR (+0x00): bit 31 (KICK) applies a write and reads back 0. The OS writes
 // (FRQCR & 0x000F00F0) | 0x8F001102 (0x80020352), so starting from frqcrReset it reads the
 // calculator's 0x0F011112 afterwards (an add-in reads that on hardware; wiki timers.md).
-type cpg struct{ base }
+type cpg struct {
+	base
+	onKick func() // the fx-CG100 model: a FRQCR write with KICK changed the clocks (cg100.go)
+}
 
 const frqcrReset = 0x0F011112
+
+func (c *cpg) write(va, size, val uint32) {
+	c.base.write(va, size, val)
+	if va-c.bs == 0 && val&0x80000000 != 0 && c.onKick != nil {
+		c.onKick()
+	}
+}
 
 func newCPG() *cpg {
 	c := &cpg{base: newBase("CPG", 0xA4150000, 0x1000)}
@@ -475,6 +485,11 @@ type MMIOBus struct {
 	watchPC   map[uint32]int    // PC histogram of readers of watchBase region
 	watchBase uint32            // if nonzero, reads in [watchBase, watchBase+0x1000) are attributed to cpu.pc
 
+	// the fx-CG100 model scales instrPerSec with the CPU clock (cg100.go): ipsBase is the pace
+	// at the OS's clock setting
+	cpuScaled bool
+	ipsBase   uint64
+
 	timerPeriod uint64
 	dirty       bool           // set by every MMIO write: device event times may have moved (Emulator.Step)
 	keysc       *keyscUnit     // key-scan unit @0xA44B0000 (keysc.go): the real key path
@@ -669,6 +684,10 @@ func (b *MMIOBus) Write(va, size, val uint32) {
 // so instruction-based time maps to wall-clock: the KEYSC scan (33 Hz measured), the 32.768 kHz
 // free counter, and the RTC (calendar + periodic interrupt) all derive from it.
 func (b *MMIOBus) SetInstrPerSecond(ips uint64) {
+	if b.cpuScaled { // the fx-CG100 model: ips is the pace at the OS's clock (cg100.go)
+		b.ipsBase = ips
+		ips = ips * cpuClock(b.cpg.regs[0], b.cpg.regs[0x50]) / cg100OSClock
+	}
 	if ips < 1_000_000 {
 		ips = 1_000_000
 	}

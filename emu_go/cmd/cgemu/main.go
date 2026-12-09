@@ -136,6 +136,7 @@ func main() {
 			fail("the emulated CPU stopped: %s", f)
 		}
 	}
+	logf("pace at the end: %d instructions per second", e.InstrPerSecond())
 }
 
 // withG3A puts --g3a's file into the storage (from Casio's HOME) and, without --os, starts it.
@@ -305,13 +306,12 @@ func (m *machine) launch(e *cg50emu.Emulator, file string) error {
 	return nil
 }
 
-// ms runs the calculator for d of its time.
+// run runs the calculator for d of its time, in 10 ms slices at the pace of the moment (an
+// add-in may change the CPU clock).
 func run(e *cg50emu.Emulator, d time.Duration) {
-	n := uint64(d.Seconds() * float64(*flagIPS))
-	for n > 0 {
-		c := min(n, 50_000_000)
-		e.Step(int(c))
-		n -= c
+	const slice = 10 * time.Millisecond
+	for ; d > 0; d -= slice {
+		e.Step(int(float64(e.InstrPerSecond()) * min(d, slice).Seconds()))
 		if e.Fault() != "" {
 			return
 		}

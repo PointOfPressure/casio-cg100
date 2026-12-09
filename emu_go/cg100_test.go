@@ -358,3 +358,27 @@ func screenDiff(t *testing.T, e *Emulator, path string) string {
 	}
 	return fmt.Sprintf("%d pixels differ (%d column runs, widest %d)", len(diff), runs, width)
 }
+
+// FRQCR changes scale the instructions per calculator second by the CPU clock (cg100.go).
+func TestCG100CPUClock(t *testing.T) {
+	if c := cpuClock(0x0F011112, 0x4384); c != cg100OSClock {
+		t.Errorf("OS clock %d", c)
+	}
+	img := make([]byte, 0x400000)
+	copy(img[0x300:], "876")
+	bus := NewMMIOBus()
+	NewMemory(img, bus)
+	bus.cpg.write(0xA4150050, 4, 0x4384)
+	bus.SetInstrPerSecond(45_000_000)
+	for _, c := range []struct{ frqcr, ips uint64 }{{0x9F011213, 90_000_000}, {0x8F111112, 22_500_000}, {0x8F011112, 45_000_000}} {
+		bus.cpg.write(0xA4150000, 4, uint32(c.frqcr))
+		if bus.instrPerSec != c.ips {
+			t.Errorf("FRQCR %08x: %d instructions/s, want %d", c.frqcr, bus.instrPerSec, c.ips)
+		}
+	}
+	cg50 := NewMMIOBus()
+	cg50.cpg.write(0xA4150000, 4, 0x9F011213)
+	if cg50.SetInstrPerSecond(45_000_000); cg50.instrPerSec != 45_000_000 {
+		t.Error("the fx-CG50 model scaled")
+	}
+}
