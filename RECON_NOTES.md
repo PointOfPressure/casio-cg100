@@ -11,11 +11,9 @@
 
 > ## ⏯ RESUME HERE (last session end: 2026-12-09, cont.30 = branch `cg100`: an fx-CG100 model, OS 02.20 + CG100+)
 >
-> **Branch `cg100` (local only, never pushed).** The emulator runs the fx-CG100's own boot code and
-> OS 02.20 from Sayer's dump (`~/dev/cg100/casio-emu/dump/flash_full.bin`, never written: the
-> emulator works on copies; `os/flash_dump/*` link to it on this machine, so the CG50-image tests
-> self-skip here). Full report: `~/dev/cg100/casio-emu/REPORT-emu1.md`; usage:
-> `~/dev/cg100/casio-emu/README.md`.
+> **Branch `cg100`.** The emulator runs the fx-CG100's own boot code and OS 02.20 from a real
+> fx-CG100's 32 MB dump (`os/flash_dump/flash_full.bin`, git-ignored, never written: the emulator
+> works on copies; on a machine with only a CG100 dump the CG50-image tests self-skip).
 >
 > **The model** is chosen from the image ("876" at 0x300, `cg100Image`); every CG50/Prizm path is
 > unchanged. Files: `emu_go/cg100.go` (constants, OS-call table, `cg100Units`: battery 0x7C40,
@@ -31,13 +29,13 @@
 > Close 0x8039877A, Create 0x80398C1C, Write 0x80398CCA, Remove 0x80398F3E, FindFirst/Next/Close
 > 0x803992F4/0x80399572/0x8039967C (gint-cu CASIOWIN API 3).
 >
-> **`cmd/cgemu`** (wrapper `~/dev/cg100/bin/cgemu`, rebuilds itself): `cgemu [--os] [--g3a F[:NAME]]
-> KEYS shot=x.png panel=x.png wait=MS hold=K:MS`. Save-states (`~/dev/cg100/casio-emu/states/`)
+> **`cmd/cgemu`** (run from `emu_go`: `go run ./cmd/cgemu ...`): `cgemu [--os] [--g3a F[:NAME]]
+> KEYS shot=x.png panel=x.png wait=MS hold=K:MS`. Save-states (`os/states/`, git-ignored)
 > at Casio's HOME and CG100+'s HOME (started via cu-loader: TOOLS, arrows, EXE); --g3a installs
 > are cached per file hash. 45 M instr/s at the OS clock; waits after each key until idle.
 >
 > **Tests:** `emu_go/cg100_test.go` (7 tests; `TestCG100Screens` replays 49 Casio-emulator frames
-> from `~/dev/cg100/casio-emu/refs/cases.txt`, override `CG100_REFS`/`CG100_FLASH`);
+> from `os/refs/cases.txt` (git-ignored), override `CG100_REFS`/`CG100_FLASH`);
 > probes behind `-tags probe` in `cg100_probe_test.go` (unmapped-access PCs, DCS command log).
 >
 > **Left:** panel DMA duration (unmeasured; needs a TMU-timed dupdate on the calculator); the

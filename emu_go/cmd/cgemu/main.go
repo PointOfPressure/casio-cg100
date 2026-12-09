@@ -19,7 +19,7 @@
 // --g3a FILE[:NAME] first writes FILE to the emulated storage as NAME (default CGOS.g3a, the
 // name CG100+ has) through the OS's own file calls, then starts NAME from the loader (without
 // --os). Save-states are made on first use (`cgemu provision` makes them now) in --states
-// (default ~/dev/cg100/casio-emu/states), named after the flash image's hash, and one per
+// (default ../os/states, git-ignored), named after the flash image's hash, and one per
 // --g3a build (its hash): each is written once to a temporary file and renamed into place, so
 // any number of cgemu runs can share them. The flash image is only read.
 package main
@@ -45,8 +45,8 @@ import (
 var (
 	flagOS     = flag.Bool("os", false, "start at Casio's HOME instead of CG100+'s")
 	flagG3A    = flag.String("g3a", "", "FILE[:NAME]: put FILE into the storage as NAME (default CGOS.g3a) and start it")
-	flagFlash  = flag.String("flash", envOr("CGEMU_FLASH", home("dev/cg100/casio-emu/dump/flash_full.bin")), "the 32 MB flash dump (read only)")
-	flagStates = flag.String("states", envOr("CGEMU_STATES", home("dev/cg100/casio-emu/states")), "save-state directory")
+	flagFlash  = flag.String("flash", envOr("CGEMU_FLASH", "../os/flash_dump/flash_full.bin"), "the 32 MB flash dump (read only)")
+	flagStates = flag.String("states", envOr("CGEMU_STATES", "../os/states"), "save-state directory")
 	flagIPS    = flag.Uint64("ips", cg50emu.CG100InstrPerSecond, "instructions per second of calculator time")
 	flagKeyMS  = flag.Int("key-ms", 300, "calculator time to run after each key tap (ms), at least")
 	flagRaw    = flag.Bool("raw", false, "after a key run exactly --key-ms, not on until the calculator is idle")
@@ -59,11 +59,6 @@ func envOr(k, d string) string {
 		return v
 	}
 	return d
-}
-
-func home(p string) string {
-	h, _ := os.UserHomeDir()
-	return filepath.Join(h, p)
 }
 
 func logf(f string, a ...any) {
@@ -262,7 +257,7 @@ func (m *machine) state(name string) ([]byte, error) {
 	switch name {
 	case "os":
 		e = m.fresh()
-		e.SetWarmBoot() // power on from "off": HOME with Sayer's files, not the setup wizard
+		e.SetWarmBoot() // power on from "off": HOME with the calculator's own files, not the setup wizard
 		if !settle(e, 30*time.Second, 1500*time.Millisecond, e.AtMainMenu) {
 			return nil, errors.New("provision: the warm start did not settle at HOME")
 		}

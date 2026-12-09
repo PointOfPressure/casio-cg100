@@ -3,7 +3,7 @@ package cg50emu
 // The fx-CG100 model (cg100.go, lcd_dcs.go, cg100host.go). The first tests need no image; the
 // others use the fx-CG100 32 MB dump (CG100_FLASH, default ../os/flash_dump/flash_full_32mb.bin)
 // and self-skip without it. TestCG100Screens also needs Casio's reference screens
-// (CG100_REFS, default ../../refs = ~/dev/cg100/casio-emu/refs, kept out of the repository).
+// (CG100_REFS, default ../os/refs, git-ignored: they are Casio's screens).
 
 import (
 	"bufio"
@@ -270,7 +270,7 @@ func TestCG100StorageAndLoader(t *testing.T) {
 func TestCG100Screens(t *testing.T) {
 	dir := os.Getenv("CG100_REFS")
 	if dir == "" {
-		dir = "../../refs"
+		dir = "../os/refs"
 	}
 	f, err := os.Open(filepath.Join(dir, "cases.txt"))
 	if err != nil {

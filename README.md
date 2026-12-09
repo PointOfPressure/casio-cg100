@@ -1,34 +1,97 @@
-# casio-cg50
+# casio-cg100
 
-<p align="center">
-  <img src="docs/images/android-app.jpeg" width="320"
-       alt="The emulator running on an Android phone: the fx-CG50 Run-Matrix screen showing 65+96 = 161 and sin 45 = √2/2, above a calculator-style keypad">
-</p>
+A hardware emulator for the **Casio fx-CG100** (the Graph Math+ in France). It runs the
+calculator's own boot code and **OS 02.20** from a flash dump of your own
+calculator, and runs add-ins on it, including **CG100+** and other gint add-ins started from the
+Casio Unlocked loader.
 
-A from-scratch **hardware emulator and reverse-engineering toolkit for the Casio
-fx-CG50** (Prizm-family graphing calculator, Renesas **SH7305 / SH-4A** core), with a
-**desktop app, CG50 Studio** (Windows, macOS, Linux), and an **Android app** that runs it on a
-phone.
+## Built on casio-cg50
 
-The emulator boots the **real fx-CG50 OS (3.60) from reset** — PLL/clock bring-up, interrupt
-setup, the battery ADC, the NOR-flash (`fls0`) filesystem mount — to the MAIN MENU, and from
-there runs the calculator as a calculator: every built-in app, real keyboard input, a
-blinking cursor, and **third-party add-ins (`.g3a`)**.
+This project is a fork of **[casio-cg50](https://github.com/hexbinoct/casio-cg50) by
+hexbinoct**: a from-scratch emulator of the fx-CG50 (Renesas SH7305, SH-4A) that boots the real
+fx-CG50 OS. Nearly all of the hard work is theirs: the SH-4A CPU (checked against real silicon),
+the MMU, the interrupt controller, timers, DMA, the keyboard scan unit, NOR flash with its
+storage file system, the RTC, the battery ADC, the Python reference emulator it is validated
+against, the debugger and the desktop and Android apps. This fork adds an fx-CG100 model on
+top. The fx-CG50 support is still here and unchanged; for everything about it, see the original
+project. Their code stays under the MIT License ([LICENSE-MIT](LICENSE-MIT)).
 
-> ⚠️ **No Casio firmware is included in this repository.** The OS is Casio's
-> copyrighted property. To run the emulator you must supply a flash dump of *your
-> own* calculator. See [Getting a flash dump](#getting-a-flash-dump).
+> **No Casio firmware is included in this repository.** The OS is Casio's copyrighted
+> property. To run the emulator you supply a flash dump of your own calculator, kept in `os/`,
+> which git ignores. Save-states and reference screens are derived from Casio's code and stay
+> there too.
 
-## Download
+## The fx-CG100 model
 
-Ready-made builds are on the [Releases](https://github.com/hexbinoct/casio-cg50/releases) page:
-the **Android app** (APK) and the **desktop app, CG50 Studio**, for **Windows** (x86-64),
-**Linux** (x86-64; needs GTK 3 and WebKitGTK 4.1) and **macOS** (Apple Silicon and Intel).
-Neither includes any Casio software: you need a [flash dump of your own
-calculator](#getting-a-flash-dump), which the app asks for when it first starts. The macOS
-app isn't notarized, so the first time, right-click it and choose **Open**.
+Chosen automatically from the flash image (the model code at 0x300). Every fx-CG50 path is
+unchanged; the new parts exist only on the CG100 model.
 
-## What's here
+- **Warm start to your calculator's own HOME**, with your files and add-ins, not the setup
+  wizard. Save-states at HOME let a run start in about half a second.
+- **The new display**: the CG100's MIPI-DCS panel controller (`lcd_dcs.go`). Screens are
+  pixel-exact against Casio's own emulator for every screen compared: Calculate with results,
+  popups, Catalog, Settings, Variable, Tools, Spreadsheet, Graph&Table's list, View Window and a
+  graph, and the start screens of Financial, Geometry, Prob Sim, Python and 3D Graph. The only
+  difference is the phase of the blinking cursor.
+- **Keyboard**: all 50 keys, checked screen for screen against Casio's emulator.
+- **OS 02.20's addresses** (the warm-start flag, HOME, the OS calls the emulator uses to write
+  files), found from the OS's own code at start-up rather than hard-coded per dump.
+- **Add-ins**: any `.g3a` can be written into the emulated storage through the OS's own file
+  calls and started from the loader, as on the calculator.
+- **Speed** follows the CPU clock the software sets: an add-in that raises or lowers the clock
+  runs faster or slower in calculator time.
+- **Power**: SHIFT AC switches it off and ON brings it back.
+
+Not done yet: the time each frame takes to reach the panel (needs a measurement on a real
+calculator), the CG100's real speed, OS 02.00 (no image to test with), and the identity of one
+on-chip unit at 0xA44C0000 that the OS uses (modelled from what the OS reads and writes).
+
+## Getting a flash dump
+
+The fx-CG100's stock OS doesn't run add-ins, so a dump needs a calculator that does (for example
+with [Casio Unlocked](https://github.com/PointOfPressure/casio-unlocked)). Dump the **whole
+32 MB** flash: the boot code, the OS and the storage. A dump tool for the fx-CG100 isn't
+published here yet.
+
+Put it at `os/flash_dump/flash_full.bin`. The emulator only reads it; anything the emulated
+calculator writes goes to a copy.
+
+## Running it: cgemu
+
+`cgemu` drives the fx-CG100 from the command line: keys in, screenshots out.
+
+```sh
+cd emu_go
+go run ./cmd/cgemu 1 PLUS 2 EXE shot=a.png             # keys, then the OS's 384x216 screen area
+go run ./cmd/cgemu panel=p.png                          # the whole 396x224 panel
+go run ./cmd/cgemu --os HOME 5 shot=b.png               # Casio's own HOME and apps
+go run ./cmd/cgemu --g3a My.g3a:MYAPP.g3a panel=c.png   # write an add-in and start it
+go run ./cmd/cgemu wait=500 hold=RIGHT:800              # pause, hold a key (calculator time)
+go run ./cmd/cgemu keys                                 # the key names
+go run ./cmd/cgemu provision                            # make the save-states now
+```
+
+- Without `--os` it starts the add-in `CGOS.g3a` (CG100+) from the loader; `--g3a FILE[:NAME]`
+  writes another file first and starts that one.
+- After each key it runs until the calculator is waiting for the next one, so no key is lost
+  while an app opens.
+- Save-states go to `os/states/` (`CGEMU_STATES`); the flash image is `CGEMU_FLASH`. Any number
+  of runs can share them.
+
+## Tests
+
+```sh
+go -C emu_go test .                     # everything; the fx-CG100 ones: -run TestCG100
+```
+
+The fx-CG100 tests skip themselves without a dump (`CG100_FLASH`). `TestCG100Screens` also
+needs reference screens from Casio's emulator in `os/refs/` (`CG100_REFS`).
+
+# The fx-CG50 side (from casio-cg50)
+
+Everything below comes from the original project and is unchanged in this fork.
+
+### What's here
 
 | Path | What |
 |------|------|
@@ -42,7 +105,7 @@ app isn't notarized, so the first time, right-click it and choose **Open**.
 | `tools/` | On-calculator helpers: `fxsdk-docker/` (fxSDK/gint toolchain in Docker), and probe add-ins (`keyprobe/`, `timerprobe/`, `tickprobe/`) used to measure the real hardware. |
 | `RECON_NOTES.md` | The full reverse-engineering log. The **RESUME HERE** block at the top is the current state and next steps. |
 
-### What the emulator models
+#### What the emulator models
 
 - **CPU:** SH-4A integer/system ISA with delay slots, register banks, interrupts and `sleep`;
   validated against real silicon for the tricky arithmetic (202/202 on-device cases).
@@ -59,7 +122,7 @@ app isn't notarized, so the first time, right-click it and choose **Open**.
   hardware BCD ALU the number formatter needs, the battery ADC (its "done" interrupt wakes the
   idle OS — measured on the real calculator with `tools/tickprobe`), DMAC, INTC, CPG and friends.
 
-## Status
+### Status
 
 - ✅ Boots OS 3.60 from reset; provisioned once, resumes instantly at the **MAIN MENU**.
 - ✅ **All 18 built-in apps** launch and run (Run-Matrix computes and displays results, Graph
@@ -94,7 +157,8 @@ app isn't notarized, so the first time, right-click it and choose **Open**.
   Android for CPU clocks via performance hints; run the OS's bitmap blitter natively), then skin
   polish (S/A annunciator state on the keys).
 
-## Getting a flash dump
+
+### Getting a flash dump
 
 This repo intentionally ships **no** Casio code. Dump your own fx-CG50 (a copy of its flash
 chip, not Casio's OS update file):
@@ -117,7 +181,8 @@ chip, not Casio's OS update file):
 Tests that need the flash image or a save-state self-skip when they are absent. The
 instruction **conformance** test needs neither and runs standalone.
 
-## CG50 Studio, the desktop app
+
+### CG50 Studio, the desktop app
 
 The easiest way to use the emulator: the calculator in a window, with a keypad you can click,
 your keyboard, save states, and add-in installs by drag and drop. It is also a development kit
@@ -173,7 +238,7 @@ python app/dev.py              # or: development mode with live reload
 Its settings and saved sessions live in the user's config folder under `CG50 Studio/`. More:
 [`app/README.md`](app/README.md).
 
-## Command line (diagnostics and the plain web UI)
+### Command line (diagnostics and the plain web UI)
 
 ```sh
 # from the repo root, with your own flash_full.bin in os/flash_dump/
@@ -208,13 +273,14 @@ under `os/`, since it is derived from executing the OS. Delete it to force a fre
 Other run modes (`seq`, `key`, `prof`, `rtbench`, `wmap`, `flashwr`, …) are RE/diagnostic
 harnesses; see `emu_go/main.go`.
 
-## Android
+### Android
 
 See [`android/README.md`](android/README.md): cross-compile the Go core with
 `android/build_go_lib.ps1`, build the app, then `adb push` your `flash_full.bin` and
 `cg50_state.bin` to the app's files directory.
 
-## Tests
+
+### Tests
 
 ```sh
 go -C emu_go test .                  # conformance (86) + golden boot + device/e2e tests
@@ -227,14 +293,17 @@ python re/audit_keymap.py            # key labels vs the codes the OS produces
 Any change to CPU/MMIO behaviour goes into **both** `emu/` and `emu_go/`, followed by
 regenerating the goldens and running the Go tests.
 
+
 ## Legal
 
-This is an independent, clean-room-style reverse-engineering / emulation project for
-**interoperability and education**, using a dump of hardware the author owns. It
-contains **no Casio firmware, ROM images, or other Casio intellectual property** —
-only original code and original analysis notes. "Casio" and "fx-CG50" are trademarks
-of CASIO COMPUTER CO., LTD.; this project is not affiliated with or endorsed by Casio.
+An independent reverse-engineering and emulation project for **interoperability and
+education**, using dumps of hardware the authors own. It contains **no Casio firmware, ROM
+images or other Casio intellectual property**: only original code and original analysis notes.
+"Casio", "fx-CG50" and "fx-CG100" are trademarks of CASIO COMPUTER CO., LTD.; this project is not
+affiliated with or endorsed by Casio.
 
 ## License
 
-LGPL-3.0-or-later ([LICENSE](LICENSE), [COPYING.LESSER](COPYING.LESSER), [COPYING](COPYING)). This is a fork of [casio-cg50](https://github.com/hexbinoct/casio-cg50) by hexbinoct, whose code is under the [MIT License](LICENSE-MIT); that notice stays with it. Neither covers any Casio material.
+LGPL-3.0-or-later ([LICENSE](LICENSE), [COPYING.LESSER](COPYING.LESSER), [COPYING](COPYING)).
+The code from [casio-cg50](https://github.com/hexbinoct/casio-cg50) by hexbinoct stays under the
+[MIT License](LICENSE-MIT), and that notice stays with it. Neither covers any Casio material.
