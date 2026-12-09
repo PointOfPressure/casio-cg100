@@ -63,6 +63,11 @@ func CG100Image(flash []byte) bool { return cg100Image(flash) }
 //   - 0xFEC15040: in the bus controller's page; the start-up writes it after its R64CNT wait.
 func (b *MMIOBus) cg100Units() {
 	b.periphIRQ.battery = adcBatteryRawCG100
+	// No legacy periodic 0x560 tick (mmio.go tick): OS 02.20 boots, cold and warm, the same
+	// without it (TestCG100ColdProbe with and without: identical screens); its A/D interrupts
+	// come from the conversions it starts, as on the calculator.
+	b.periphIRQ.adcMode = true
+	b.lcd.dcs = &dcsPanel{id: dcsPanelID, xe: panelW - 1, ye: panelH - 1}
 	b.regions = append(b.regions,
 		&base{nm: "A44C", bs: 0xA44C0000, sz: 0x1000, regs: map[uint32]uint32{}},
 		&base{nm: "SCIF", bs: 0xA4410000, sz: 0x1000, regs: map[uint32]uint32{}},

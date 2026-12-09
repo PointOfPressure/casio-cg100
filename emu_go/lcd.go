@@ -1,5 +1,7 @@
 package cg50emu
 
+import "fmt"
+
 // R61524 LCD controller on bus area 5 (0xB4000000; P0 alias 0x14000000) — cont.18o.
 //
 // The screen the user sees is the controller's GRAM, not VRAM. The OS reaches GRAM two ways:
@@ -47,6 +49,11 @@ type lcd struct {
 	// GRAM byte writes: the first byte of a pixel, waiting for the second (issue #6)
 	hi   uint16
 	half bool
+	// investigation only (nil = off): register selects and data reads by index, and the
+	// PC of each first access ("S"/"R" + index)
+	hist map[string]int
+	cpu  *CPU
+	dcs  *dcsPanel // non-nil: the fx-CG100's DCS-command panel (lcd_dcs.go) instead of the R61524
 }
 
 func newLCD(pfc *base) *lcd {
@@ -69,7 +76,11 @@ func (l *lcd) rs() bool { return l.pfc != nil && l.pfc.regs[0x13C]&0x10 != 0 }
 // lit reports whether the panel shows GRAM: display on (R007 bit 8) and the backlight not
 // switched off (PFC byte 0xA405012E bit 5; a snapshot that never wrote it counts as on).
 func (l *lcd) lit() bool {
-	if l.reg[0x007]&0x0100 == 0 {
+	if l.dcs != nil {
+		if !l.dcs.on {
+			return false
+		}
+	} else if l.reg[0x007]&0x0100 == 0 {
 		return false
 	}
 	if l.pfc != nil {
@@ -87,6 +98,12 @@ func (l *lcd) read(va, size uint32) uint32 {
 	if !l.rs() {
 		return l.idx
 	}
+	if l.hist != nil {
+		l.hist[fmt.Sprintf("R %03x", l.idx)]++
+	}
+	if l.dcs != nil {
+		return l.dcsRead()
+	}
 	if l.idx == 0x202 {
 		return 0 // GRAM read-back not modelled (the OS never reads pixels back)
 	}
@@ -99,9 +116,24 @@ func (l *lcd) read(va, size uint32) uint32 {
 // gave a frame at half width in the wrong colours (white 0xFF,0xFF as two 0x00FF blues)
 // until the next DMA push (issue #6). A 32-bit write is two pixels, high half first.
 func (l *lcd) write(va, size, val uint32) {
+	if l.dcs != nil {
+		if !l.rs() {
+			l.dcsCommand(val)
+		} else {
+			l.dcsData(size, val)
+		}
+		return
+	}
 	if !l.rs() {
 		l.idx = val & (lcdReg - 1)
 		l.half = false
+		if l.hist != nil {
+			k := fmt.Sprintf("S %03x", l.idx)
+			if l.hist[k] == 0 && l.cpu != nil {
+				l.hist[fmt.Sprintf("S %03x first pc=%08x", l.idx, l.cpu.pc)] = 1
+			}
+			l.hist[k]++
+		}
 		return
 	}
 	if l.idx == 0x202 {
@@ -219,6 +251,12 @@ func (l *lcd) pixel(c uint16) {
 // dma streams n bytes of big-endian RGB565 from src into the data port (a DMAC transfer
 // whose destination is the LCD).
 func (l *lcd) dma(src []byte) {
+	if l.dcs != nil {
+		for i := 0; i+1 < len(src); i += 2 {
+			l.dcsData(2, uint32(src[i])<<8|uint32(src[i+1]))
+		}
+		return
+	}
 	for i := 0; i+1 < len(src); i += 2 {
 		l.data(uint16(src[i])<<8 | uint16(src[i+1]))
 	}
@@ -292,6 +330,9 @@ func (l *lcd) stateMap() map[uint32]uint32 {
 			m[lcdKeyReg|uint32(i)] = uint32(r)
 		}
 	}
+	if l.dcs != nil {
+		l.dcsSave(m)
+	}
 	return m
 }
 
@@ -300,6 +341,9 @@ func (l *lcd) stateMap() map[uint32]uint32 {
 // snapshots predate the display-on model: their R007 counts as on.
 func (l *lcd) restoreState(m map[uint32]uint32) {
 	l.reg = [lcdReg]uint16{}
+	if l.dcs != nil {
+		l.dcsRestore(m)
+	}
 	ver := m[lcdKeyVer]
 	if ver != 1 && ver != 2 {
 		l.idx, l.h, l.v = 0, 0, 0

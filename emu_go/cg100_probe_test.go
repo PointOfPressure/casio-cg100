@@ -7,6 +7,8 @@ package cg50emu
 
 import (
 	"fmt"
+	"image"
+	"image/png"
 	"os"
 	"sort"
 	"strings"
@@ -61,6 +63,9 @@ func TestCG100ColdProbe(t *testing.T) {
 	img := cg100Flash(t)
 	e := NewEmulator(img)
 	e.mmio.unknownPC = map[[2]uint32]int{}
+	if os.Getenv("CG100_NOLEGACY") != "" {
+		e.mmio.periphIRQ.adcMode = true // no legacy periodic 0x560
+	}
 	if os.Getenv("CG100_WARM") != "" {
 		e.SetWarmBoot()
 	}
@@ -73,7 +78,7 @@ func TestCG100ColdProbe(t *testing.T) {
 			break
 		}
 		savePNG(t, e, fmt.Sprintf("cg100_cold_%02d", i))
-		t.Logf("%d: pc=%08x pushes=%d idle=%d warm=%x model=%x app=%d menu=%v", i, e.cpu.pc, e.Pushes(), e.cpu.idle, e.mem.R32(0xFD8017C4), e.mem.R32(0xFD801A2C), e.mem.R8(0x8C0B1308), e.atMainMenu())
+		t.Logf("%d: pc=%08x pushes=%d idle=%d warm=%x model=%x app=%d menu=%v ticks=%d", i, e.cpu.pc, e.Pushes(), e.cpu.idle, e.mem.R32(0xFD8017C4), e.mem.R32(0xFD801A2C), e.mem.R8(0x8C0B1308), e.atMainMenu(), e.mmio.timerTicks)
 	}
 	dumpUnknown(t, e)
 }
@@ -99,6 +104,22 @@ func cg100Tap(e *Emulator, name string) {
 func TestCG100KeysProbe(t *testing.T) {
 	img := cg100Flash(t)
 	e := NewEmulator(img)
+	if os.Getenv("CG100_LCDLOG") != "" {
+		e.mmio.lcd.hist, e.mmio.lcd.cpu = map[string]int{}, e.cpu
+		if e.mmio.lcd.dcs != nil {
+			e.mmio.lcd.dcs.log = e.mmio.lcd.hist
+		}
+		defer func() {
+			var ks []string
+			for k := range e.mmio.lcd.hist {
+				ks = append(ks, k)
+			}
+			sort.Strings(ks)
+			for _, k := range ks {
+				t.Logf("lcd %s x%d", k, e.mmio.lcd.hist[k])
+			}
+		}()
+	}
 	e.mmio.unknownPC = map[[2]uint32]int{}
 	e.SetWarmBoot()
 	e.Step(150_000_000)
@@ -110,7 +131,18 @@ func TestCG100KeysProbe(t *testing.T) {
 		cg100Tap(e, k)
 		e.Step(60_000_000)
 		savePNG(t, e, fmt.Sprintf("cg100_k%02d_%s", i, k))
+		savePanelPNG(t, e, fmt.Sprintf("%s/panel_k%02d_%s.png", os.TempDir(), i, k))
 		t.Logf("%s: pc=%08x app=%d fault=%q", k, e.cpu.pc, e.mem.R8(0x8C0B1308), e.Fault())
 	}
 	dumpUnknown(t, e)
+}
+
+func savePanelPNG(t *testing.T, e *Emulator, path string) {
+	buf := make([]byte, PanelWidth*PanelHeight*4)
+	e.FramebufferRGBA(buf)
+	img := image.NewRGBA(image.Rect(0, 0, PanelWidth, PanelHeight))
+	copy(img.Pix, buf)
+	f, _ := os.Create(path)
+	png.Encode(f, img)
+	f.Close()
 }
