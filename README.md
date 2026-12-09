@@ -237,4 +237,4 @@ of CASIO COMPUTER CO., LTD.; this project is not affiliated with or endorsed by 
 
 ## License
 
-[MIT](LICENSE) — covers the original code/docs here only, not any Casio material.
+LGPL-3.0-or-later ([LICENSE](LICENSE), [COPYING.LESSER](COPYING.LESSER), [COPYING](COPYING)). This is a fork of [casio-cg50](https://github.com/hexbinoct/casio-cg50) by hexbinoct, whose code is under the [MIT License](LICENSE-MIT); that notice stays with it. Neither covers any Casio material.
