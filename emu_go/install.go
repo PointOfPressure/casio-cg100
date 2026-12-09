@@ -85,7 +85,10 @@ func (e *Emulator) InstallAddin(name string, g3a []byte) error {
 	// its icons once, when it is entered: FUN_8036427a). Leaving also ends an add-in the menu
 	// may be sitting on (MENU inside an add-in keeps it suspended, its code mapped from the very
 	// flash the OS is about to rewrite). In any other app the next MENU press shows the icon.
-	if e.atMainMenu() {
+	// The fx-CG100's HOME lists no add-ins (its loader reads \\fls0\*.g3a when it starts): the
+	// file is all there is to install, from HOME or any app.
+	tableless := e.mem.osv.calls != nil
+	if e.atMainMenu() && !tableless {
 		e.tapAndSettle(6, 2, 0) // 1: Run-Matrix, waiting for a key
 		defer e.tapAndSettle(3, 8, 1)
 	}
@@ -96,6 +99,9 @@ func (e *Emulator) InstallAddin(name string, g3a []byte) error {
 		return err
 	}
 	e.progress.written.Store(true)
+	if tableless {
+		return nil
+	}
 	if r, err := e.syscall(sysAddinTableBuild, installBudget); err != nil || r != 0 {
 		return osErr("add-in table rebuild", int32(r), err)
 	}
@@ -118,7 +124,7 @@ func (e *Emulator) InstallFile(name string, data []byte) error {
 	for i := 0; i < 50 && !e.cpu.sleeping; i++ {
 		e.stepLocked(1_000_000)
 	}
-	if e.atMainMenu() {
+	if e.atMainMenu() && e.mem.osv.calls == nil {
 		e.tapAndSettle(6, 2, 0) // 1: Run-Matrix
 		defer e.tapAndSettle(3, 8, 1)
 	}
@@ -193,7 +199,7 @@ const (
 // add-in, so the MMU may be on). False on an OS other than 3.60.
 func (e *Emulator) atMainMenu() bool {
 	v := e.mem.osv
-	return v.menuFlag != 0 && e.mem.R32(v.menuFlagRef) == v.menuFlag && e.mem.R8(v.menuFlag) == 1 &&
+	return v.menuFlag != 0 && e.mem.R32(v.menuFlagRef) == v.menuFlag && e.mem.R8(v.menuFlag) == uint32(v.menuVal) &&
 		e.fault == "" && e.cpu.sleeping && e.cpu.sr&srRB == 0
 }
 

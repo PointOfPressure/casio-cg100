@@ -165,10 +165,13 @@ func osDumps(t testing.TB) []dumpFile {
 		if err != nil || len(d) < OSCodeSize {
 			continue
 		}
+		if string(d[0x20020:0x20025]) != "03.60" {
+			continue // these tests know OS 3.60 (fx-CG50); another OS (an fx-CG100 dump) is skipped
+		}
 		out = append(out, dumpFile{filepath.Base(p), d})
 	}
 	if len(out) == 0 {
-		t.Skip("no flash dump (os/flash_dump/flash_full*.bin or CG50_FLASH)")
+		t.Skip("no OS 3.60 flash dump (os/flash_dump/flash_full*.bin or CG50_FLASH)")
 	}
 	return out
 }

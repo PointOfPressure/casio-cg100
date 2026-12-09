@@ -38,18 +38,35 @@ const (
 // image as before. The fx-CG10/20 OS 3.12 exists in two builds ("755A" and "755F" at 0x300)
 // with their own addresses; an fx-CG10/20 image that matches neither gets none (zero): no warm
 // boot, never "at the MAIN MENU".
-type osAddrs struct{ warmFlag, warmFlagRef, menuFlag, menuFlagRef uint32 }
+//
+// The fx-CG100 (model "876" at 0x300, OS 02.20) has no syscall table: calls holds the OS
+// functions the host calls (oscall.go) by their CG50 syscall numbers, and the MAIN MENU is
+// HOME, detected by menuFlag (a byte) holding menuVal.
+type osAddrs struct {
+	warmFlag, warmFlagRef, menuFlag, menuFlagRef uint32
+	menuVal                                      uint8    // the menu flag's value at the MAIN MENU / HOME
+	calls                                        *osCalls // fixed OS entry points (nil: the syscall table)
+}
+
+// osCalls maps a syscall number (the fx-CG50's) to the OS function's address in a build
+// without a syscall table.
+type osCalls map[uint32]uint32
 
 var (
-	cg50OS   = osAddrs{warmFlagAddr, 0x801decf0, osInMainMenu, osInMainMenuRef}
+	cg50OS   = osAddrs{warmFlag: warmFlagAddr, warmFlagRef: 0x801decf0, menuFlag: osInMainMenu, menuFlagRef: osInMainMenuRef, menuVal: 1}
 	prizmOSs = []osAddrs{
-		{0xFD8016BC, 0x801c8e60, 0x880a2c2f, 0x8032a5a4}, // 3.12, 755A
-		{0xFD8016B8, 0x801c8e50, 0x880a2c2f, 0x8032a590}, // 3.12, 755F
+		{warmFlag: 0xFD8016BC, warmFlagRef: 0x801c8e60, menuFlag: 0x880a2c2f, menuFlagRef: 0x8032a5a4, menuVal: 1}, // 3.12, 755A
+		{warmFlag: 0xFD8016B8, warmFlagRef: 0x801c8e50, menuFlag: 0x880a2c2f, menuFlagRef: 0x8032a590, menuVal: 1}, // 3.12, 755F
+	}
+	// fx-CG100 OS 02.20 (cg100.go has where each address comes from).
+	cg100OSs = []osAddrs{
+		{warmFlag: 0xFD8017C4, warmFlagRef: 0x80293fd8, menuFlag: cg100CurApp220, menuFlagRef: cg100CurAppRef220,
+			menuVal: cg100HomeApp, calls: &cg100Calls220},
 	}
 )
 
-// prizmOSFor returns the fx-CG10/20 table whose literal-pool words match the image's code.
-func prizmOSFor(img []byte) osAddrs {
+// osAddrsFor returns the table of a list whose literal-pool words match the image's code.
+func osAddrsFor(img []byte, list []osAddrs) osAddrs {
 	word := func(va uint32) uint32 {
 		o := va & 0x0FFFFFFF
 		if int(o)+4 > len(img) {
@@ -57,13 +74,16 @@ func prizmOSFor(img []byte) osAddrs {
 		}
 		return uint32(img[o])<<24 | uint32(img[o+1])<<16 | uint32(img[o+2])<<8 | uint32(img[o+3])
 	}
-	for _, v := range prizmOSs {
+	for _, v := range list {
 		if word(v.warmFlagRef) == v.warmFlag && word(v.menuFlagRef) == v.menuFlag {
 			return v
 		}
 	}
 	return osAddrs{}
 }
+
+// prizmOSFor returns the fx-CG10/20 table whose literal-pool words match the image's code.
+func prizmOSFor(img []byte) osAddrs { return osAddrsFor(img, prizmOSs) }
 
 // prizmImage reports whether a flash image is for the fx-CG10/20: the model string the boot
 // area holds at 0x300 is "755x" there ("810x" on the fx-CG50 and the Graph 90+E).
@@ -198,6 +218,12 @@ func NewMemory(osImage []byte, mmio *MMIOBus) *Memory {
 		m.osv = prizmOSFor(osImage)
 		if mmio != nil {
 			mmio.periphIRQ.battery = adcBatteryRawPrizm
+		}
+	}
+	if cg100Image(osImage) {
+		m.osv = osAddrsFor(osImage, cg100OSs)
+		if mmio != nil {
+			mmio.cg100Units()
 		}
 	}
 	if mmu != nil {

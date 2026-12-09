@@ -35,6 +35,9 @@ var errNotIdle = errors.New("the calculator is busy (an add-in or a calculation 
 
 // syscallAddr returns the handler of syscall n from the running OS's table.
 func (e *Emulator) syscallAddr(n uint32) uint32 {
+	if c := e.mem.osv.calls; c != nil { // an OS without a table (the fx-CG100)
+		return (*c)[n]
+	}
 	base := uint32(0)
 	for a := uint32(syscallTrampoline); a < syscallTrampoline+0x10; a += 2 {
 		if op := e.mem.R16(a); op>>8 == 0xD2 { // mov.l @(disp,pc),r2

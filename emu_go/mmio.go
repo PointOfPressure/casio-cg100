@@ -471,6 +471,7 @@ type MMIOBus struct {
 	intc      *intcUnit // priority/mask gate for every interrupt source (intc.go)
 	cpu       *CPU
 	unknown   map[uint32]int
+	unknownPC map[[2]uint32]int // investigation (nil = off): {address, reader/writer pc} of unmapped accesses
 	watchPC   map[uint32]int // PC histogram of readers of watchBase region
 	watchBase uint32         // if nonzero, reads in [watchBase, watchBase+0x1000) are attributed to cpu.pc
 
@@ -630,6 +631,9 @@ func (b *MMIOBus) Read(va, size uint32) uint32 {
 	r, hit := b.findHit(va)
 	if r == nil {
 		b.unknown[va]++
+		if b.unknownPC != nil && b.cpu != nil {
+			b.unknownPC[[2]uint32{va, b.cpu.pc}]++
+		}
 		return 0
 	}
 	res := r.read(hit, size)
@@ -647,6 +651,9 @@ func (b *MMIOBus) Write(va, size, val uint32) {
 	r, hit := b.findHit(va)
 	if r == nil {
 		b.unknown[va]++
+		if b.unknownPC != nil && b.cpu != nil {
+			b.unknownPC[[2]uint32{va, b.cpu.pc | 1}]++ // odd pc: a write
+		}
 		if b.wcount != nil {
 			b.wcount[fmt.Sprintf("unmapped %08x", va)]++
 		}
