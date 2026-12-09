@@ -9,7 +9,43 @@
   pending, so the next session can continue without being reminded.
 ============================================================================= -->
 
-> ## ⏯ RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu; checked on OS 3.81)
+> ## ⏯ RESUME HERE (last session end: 2026-12-09, cont.30 = branch `cg100`: an fx-CG100 model, OS 02.20 + CG100+)
+>
+> **Branch `cg100` (local only, never pushed).** The emulator runs the fx-CG100's own boot code and
+> OS 02.20 from Sayer's dump (`~/dev/cg100/casio-emu/dump/flash_full.bin`, never written: the
+> emulator works on copies; `os/flash_dump/*` link to it on this machine, so the CG50-image tests
+> self-skip here). Full report: `~/dev/cg100/casio-emu/REPORT-emu1.md`; usage:
+> `~/dev/cg100/casio-emu/README.md`.
+>
+> **The model** is chosen from the image ("876" at 0x300, `cg100Image`); every CG50/Prizm path is
+> unchanged. Files: `emu_go/cg100.go` (constants, OS-call table, `cg100Units`: battery 0x7C40,
+> no legacy 0x560 tick, latches for 0xA44C0000/SCIF/USB/EXPMASK/BSC 0xFEC15000, pace following
+> FRQCR/FLLFRQ), `lcd_dcs.go` (the new MIPI-DCS panel: ID 82 at 0xDA, 0x2A/0x2B/0x2C/0x3C, GRAM at
+> 395-x; `lcd.dma` routes to it), `cg100host.go` (key names, `ListStorage`, loader index/keys,
+> `AtMainMenu`, `Asleep`), `memory.go` (`osAddrs` is now a struct with `menuVal` and `calls`;
+> `cg100OSs`), `oscall.go`/`install.go` (tableless OS: direct addresses, no Run-Matrix trick).
+>
+> **OS 02.20 addresses:** warm flag IL 0xFD8017C4 (literal 0x80293FD8), model code 0xFD801A2C =
+> 0xCA02, HOME start-up 0x803A4ABC (wizard 0x8039F772), current app byte 0x8C0B1308 (0 on HOME and
+> in the wizard). No syscall table: malloc 0x803CBFB0, free 0x803CBD7C, BFile Open 0x803985FC,
+> Close 0x8039877A, Create 0x80398C1C, Write 0x80398CCA, Remove 0x80398F3E, FindFirst/Next/Close
+> 0x803992F4/0x80399572/0x8039967C (gint-cu CASIOWIN API 3).
+>
+> **`cmd/cgemu`** (wrapper `~/dev/cg100/bin/cgemu`, rebuilds itself): `cgemu [--os] [--g3a F[:NAME]]
+> KEYS shot=x.png panel=x.png wait=MS hold=K:MS`. Save-states (`~/dev/cg100/casio-emu/states/`)
+> at Casio's HOME and CG100+'s HOME (started via cu-loader: TOOLS, arrows, EXE); --g3a installs
+> are cached per file hash. 45 M instr/s at the OS clock; waits after each key until idle.
+>
+> **Tests:** `emu_go/cg100_test.go` (7 tests; `TestCG100Screens` replays 49 Casio-emulator frames
+> from `~/dev/cg100/casio-emu/refs/cases.txt`, override `CG100_REFS`/`CG100_FLASH`);
+> probes behind `-tags probe` in `cg100_probe_test.go` (unmapped-access PCs, DCS command log).
+>
+> **Left:** panel DMA duration (unmeasured; needs a TMU-timed dupdate on the calculator); the
+> CG100's real pace and Fast's gain; slow big-file writes (~38 s for 1.5 MB); OS 02.00 (no image);
+> panel ID 50 vs 82; the 0xA44C0000 unit's identity; HOME vs wizard not distinguishable by the
+> app byte.
+
+> ## ⏯ (prev) RESUME HERE (last session end: 2026-12-04, cont.29 = c47-cg issue #3 fixed: syscall 0x1834 before the main menu; checked on OS 3.81)
 >
 > **The fix (c47-cg `src/plat_gint.c`, branch `claude/c47-cg-issue-3-agy7o1`, not merged yet):**
 > `plat_os_menu` runs, inside its world switch, **syscall 0x1834** and then `gint_osmenu_native()`.
