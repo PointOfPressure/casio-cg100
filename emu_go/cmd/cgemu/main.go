@@ -8,7 +8,8 @@
 // fast as the host allows and prints the path of every shot. Steps, left to right:
 //
 //	KEY            tap a key (names: cgemu keys), run --key-ms, then on until the calculator is
-//	               idle again (asleep, panel unchanged for 200 ms; --raw: exactly --key-ms)
+//	               idle again (asleep, panel unchanged for 200 ms; at most 2 s more; --raw:
+//	               exactly --key-ms)
 //	hold=KEY:MS    hold a key down for MS ms of calculator time
 //	wait=MS        let the calculator run MS ms
 //	shot[=F.png]   the OS's 384x216 screen area (as emu.sh's shot=)
@@ -300,10 +301,10 @@ func (m *machine) launch(e *cg50emu.Emulator, file string) error {
 	for _, k := range keys {
 		tap(e, k)
 	}
-	if !settle(e, 30*time.Second, 1500*time.Millisecond, nil) {
-		return fmt.Errorf("%s: the screen did not settle", file)
+	if !settle(e, 8*time.Second, 1500*time.Millisecond, nil) {
+		logf("%s: still drawing after 8 s (an animation?); going on", file) // not an error
 	}
-	return nil
+	return e.FaultErr()
 }
 
 // run runs the calculator for d of its time, in 10 ms slices at the pace of the moment (an
@@ -338,14 +339,15 @@ func settle(e *cg50emu.Emulator, max, quiet time.Duration, done func() bool) boo
 }
 
 // tap presses and releases a key, runs --key-ms, then (without --raw) on until the calculator
-// waits for the next key: asleep with the panel unchanged for 200 ms (at most 10 s more). A
-// key sent while an app is still opening would be lost, as on the calculator.
+// waits for the next key: asleep with the panel unchanged for 200 ms (at most 2 s more, so an
+// add-in that animates without pause costs 2 s a key). A key sent while an app is still
+// opening would be lost, as on the calculator.
 func tap(e *cg50emu.Emulator, name string) {
 	r, c, _ := cg50emu.CG100Key(name)
 	e.InjectKey(r, c)
 	run(e, time.Duration(*flagKeyMS)*time.Millisecond)
 	if !*flagRaw {
-		settle(e, 10*time.Second, 200*time.Millisecond, nil)
+		settle(e, 2*time.Second, 200*time.Millisecond, nil)
 	}
 }
 

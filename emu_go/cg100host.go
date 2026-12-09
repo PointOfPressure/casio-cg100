@@ -172,3 +172,11 @@ func (e *Emulator) InstrPerSecond() uint64 {
 	defer e.mu.Unlock()
 	return e.mmio.instrPerSec
 }
+
+// FaultErr is Fault as an error (nil while the CPU runs).
+func (e *Emulator) FaultErr() error {
+	if f := e.Fault(); f != "" {
+		return fmt.Errorf("the emulated CPU stopped: %s", f)
+	}
+	return nil
+}
