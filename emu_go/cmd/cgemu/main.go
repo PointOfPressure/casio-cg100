@@ -7,7 +7,8 @@
 // It resumes from a save-state at CG100+'s HOME (with --os: Casio's HOME), runs the steps as
 // fast as the host allows and prints the path of every shot. Steps, left to right:
 //
-//	KEY            tap a key (names: cgemu keys), then let the calculator run --key-ms
+//	KEY            tap a key (names: cgemu keys), run --key-ms, then on until the calculator is
+//	               idle again (asleep, panel unchanged for 200 ms; --raw: exactly --key-ms)
 //	hold=KEY:MS    hold a key down for MS ms of calculator time
 //	wait=MS        let the calculator run MS ms
 //	shot[=F.png]   the OS's 384x216 screen area (as emu.sh's shot=)
@@ -17,8 +18,9 @@
 // --g3a FILE[:NAME] first writes FILE to the emulated storage as NAME (default CGOS.g3a, the
 // name CG100+ has) through the OS's own file calls, then starts NAME from the loader (without
 // --os). Save-states are made on first use (`cgemu provision` makes them now) in --states
-// (default ~/dev/cg100/casio-emu/states), named after the flash image's hash; nothing else is
-// written, so any number of cgemu runs can share them. The flash image is only read.
+// (default ~/dev/cg100/casio-emu/states), named after the flash image's hash, and one per
+// --g3a build (its hash): each is written once to a temporary file and renamed into place, so
+// any number of cgemu runs can share them. The flash image is only read.
 package main
 
 import (
@@ -31,6 +33,7 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +47,8 @@ var (
 	flagFlash  = flag.String("flash", envOr("CGEMU_FLASH", home("dev/cg100/casio-emu/dump/flash_full.bin")), "the 32 MB flash dump (read only)")
 	flagStates = flag.String("states", envOr("CGEMU_STATES", home("dev/cg100/casio-emu/states")), "save-state directory")
 	flagIPS    = flag.Uint64("ips", cg50emu.CG100InstrPerSecond, "instructions per second of calculator time")
-	flagKeyMS  = flag.Int("key-ms", 300, "calculator time to run after each key tap (ms)")
+	flagKeyMS  = flag.Int("key-ms", 300, "calculator time to run after each key tap (ms), at least")
+	flagRaw    = flag.Bool("raw", false, "after a key run exactly --key-ms, not on until the calculator is idle")
 	flagShots  = flag.String("shots", os.TempDir(), "directory for shot/panel files without a name")
 	flagV      = flag.Bool("v", false, "log what it does on stderr")
 )
@@ -111,26 +115,8 @@ func main() {
 
 	var e *cg50emu.Emulator
 	if *flagG3A != "" {
-		file, name, _ := strings.Cut(*flagG3A, ":")
-		if name == "" {
-			name = "CGOS.g3a"
-		}
-		data, err := os.ReadFile(file)
-		if err != nil {
+		if e, err = m.withG3A(); err != nil {
 			fail("%v", err)
-		}
-		if e, err = m.resume("os"); err != nil {
-			fail("%v", err)
-		}
-		t0 := time.Now()
-		if err := e.InstallFile(name, data); err != nil {
-			fail("%v", err)
-		}
-		logf("installed %s as %s (%d bytes, %v)", file, name, len(data), time.Since(t0).Round(time.Millisecond))
-		if !*flagOS {
-			if err := m.launch(e, name); err != nil {
-				fail("%v", err)
-			}
 		}
 	} else {
 		st := "cgos"
@@ -150,6 +136,87 @@ func main() {
 			fail("the emulated CPU stopped: %s", f)
 		}
 	}
+}
+
+// withG3A puts --g3a's file into the storage (from Casio's HOME) and, without --os, starts it.
+// Writing a 1.5 MB file through the OS costs it ~40 s here, so the result is kept as a
+// save-state named after the file's hash (written once, renamed into place like the others;
+// the newest maxG3AStates are kept): the next run with the same build starts at once.
+func (m *machine) withG3A() (*cg50emu.Emulator, error) {
+	file, name, _ := strings.Cut(*flagG3A, ":")
+	if name == "" {
+		name = "CGOS.g3a"
+	}
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	sum := sha256.Sum256(append([]byte(name+"\x00"), data...))
+	where := "run"
+	if *flagOS {
+		where = "os"
+	}
+	p := m.statePath(fmt.Sprintf("g3a-%s-%s", hex.EncodeToString(sum[:6]), where))
+	if blob, err := os.ReadFile(p); err == nil {
+		e := m.fresh()
+		if err := e.Resume(blob); err == nil {
+			e.SetInstrPerSecond(*flagIPS)
+			logf("%s: cached in %s", file, p)
+			now := time.Now()
+			os.Chtimes(p, now, now)
+			return e, nil
+		}
+	}
+	e, err := m.resume("os")
+	if err != nil {
+		return nil, err
+	}
+	t0 := time.Now()
+	if err := e.InstallFile(name, data); err != nil {
+		return nil, err
+	}
+	logf("installed %s as %s (%d bytes, %v)", file, name, len(data), time.Since(t0).Round(time.Millisecond))
+	if !*flagOS {
+		if err := m.launch(e, name); err != nil {
+			return nil, err
+		}
+	}
+	if blob, err := e.Snapshot(); err == nil && writeAtomic(p, blob) == nil {
+		pruneG3AStates()
+	}
+	return e, nil
+}
+
+const maxG3AStates = 8
+
+func pruneG3AStates() {
+	l, _ := filepath.Glob(filepath.Join(*flagStates, "cg100-*-g3a-*.state"))
+	if len(l) <= maxG3AStates {
+		return
+	}
+	sort.Slice(l, func(i, j int) bool { return mtime(l[i]).After(mtime(l[j])) })
+	for _, f := range l[maxG3AStates:] {
+		os.Remove(f)
+	}
+}
+
+func mtime(p string) time.Time {
+	st, err := os.Stat(p)
+	if err != nil {
+		return time.Time{}
+	}
+	return st.ModTime()
+}
+
+func writeAtomic(p string, b []byte) error {
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	tmp := fmt.Sprintf("%s.%d.tmp", p, os.Getpid())
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, p)
 }
 
 type machine struct {
@@ -194,7 +261,7 @@ func (m *machine) state(name string) ([]byte, error) {
 	case "os":
 		e = m.fresh()
 		e.SetWarmBoot() // power on from "off": HOME with Sayer's files, not the setup wizard
-		if !settle(e, 20*time.Second, 1500*time.Millisecond) || !e.AtMainMenu() {
+		if !settle(e, 30*time.Second, 1500*time.Millisecond, e.AtMainMenu) {
 			return nil, errors.New("provision: the warm start did not settle at HOME")
 		}
 	case "cgos":
@@ -210,14 +277,7 @@ func (m *machine) state(name string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.MkdirAll(*flagStates, 0o755); err != nil {
-		return nil, err
-	}
-	tmp := fmt.Sprintf("%s.%d.tmp", p, os.Getpid())
-	if err := os.WriteFile(tmp, blob, 0o644); err != nil {
-		return nil, err
-	}
-	if err := os.Rename(tmp, p); err != nil {
+	if err := writeAtomic(p, blob); err != nil {
 		return nil, err
 	}
 	logf("made %s in %v", p, time.Since(t0).Round(time.Millisecond))
@@ -239,7 +299,7 @@ func (m *machine) launch(e *cg50emu.Emulator, file string) error {
 	for _, k := range keys {
 		tap(e, k)
 	}
-	if !settle(e, 30*time.Second, 1500*time.Millisecond) {
+	if !settle(e, 30*time.Second, 1500*time.Millisecond, nil) {
 		return fmt.Errorf("%s: the screen did not settle", file)
 	}
 	return nil
@@ -258,9 +318,10 @@ func run(e *cg50emu.Emulator, d time.Duration) {
 	}
 }
 
-// settle runs until the panel has not changed for quiet (calculator time), at most max.
-func settle(e *cg50emu.Emulator, max, quiet time.Duration) bool {
-	const slice = 100 * time.Millisecond
+// settle runs until the panel has not changed for quiet (calculator time) and the CPU sleeps
+// (and done() holds, if given), at most max.
+func settle(e *cg50emu.Emulator, max, quiet time.Duration, done func() bool) bool {
+	slice := min(100*time.Millisecond, quiet)
 	gen, still := e.FrameGen(), time.Duration(0)
 	for t := time.Duration(0); t < max; t += slice {
 		run(e, slice)
@@ -269,17 +330,23 @@ func settle(e *cg50emu.Emulator, max, quiet time.Duration) bool {
 		}
 		if g := e.FrameGen(); g != gen {
 			gen, still = g, 0
-		} else if still += slice; still >= quiet {
+		} else if still += slice; still >= quiet && e.Asleep() && (done == nil || done()) {
 			return true
 		}
 	}
 	return false
 }
 
+// tap presses and releases a key, runs --key-ms, then (without --raw) on until the calculator
+// waits for the next key: asleep with the panel unchanged for 200 ms (at most 10 s more). A
+// key sent while an app is still opening would be lost, as on the calculator.
 func tap(e *cg50emu.Emulator, name string) {
 	r, c, _ := cg50emu.CG100Key(name)
 	e.InjectKey(r, c)
 	run(e, time.Duration(*flagKeyMS)*time.Millisecond)
+	if !*flagRaw {
+		settle(e, 10*time.Second, 200*time.Millisecond, nil)
+	}
 }
 
 func checkStep(s string) error {

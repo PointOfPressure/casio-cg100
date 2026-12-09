@@ -146,3 +146,19 @@ func savePanelPNG(t *testing.T, e *Emulator, path string) {
 	png.Encode(f, img)
 	f.Close()
 }
+
+func TestCG100SettleProbe(t *testing.T) {
+	e := NewEmulator(cg100Flash(t))
+	ips := uint64(45_000_000)
+	fmt.Sscan(os.Getenv("CG100_IPS"), &ips)
+	e.SetInstrPerSecond(ips)
+	e.SetWarmBoot()
+	g := e.FrameGen()
+	for i := 0; i < 60; i++ {
+		e.Step(int(ips / 10))
+		if ng := e.FrameGen(); ng != g || i%10 == 0 {
+			t.Logf("%.1fs gen %d->%d menu=%v pc=%08x sleeping=%v", float64(i+1)/10, g, ng, e.AtMainMenu(), e.cpu.pc, e.cpu.sleeping)
+			g = ng
+		}
+	}
+}

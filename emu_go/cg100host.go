@@ -144,8 +144,11 @@ func LoaderKeys(i int) []string {
 }
 
 // CG100InstrPerSecond is how many instructions the emulator runs per second of calculator
-// time for the fx-CG100 (cmd/cgemu's default; see REPORT-emu1.md for how it was chosen).
-const CG100InstrPerSecond = 70_000_000
+// time for the fx-CG100 (cmd/cgemu's default): 45 M, the pace measured on the fx-CG50 on OS
+// code (wiki: Timers -> How fast the calculator runs; CG50 Studio's 1x). OS 02.20 runs the same
+// SH7305 at the same clock setting (FRQCR 0x0F011112, gint-cu docs/cu.md); the fx-CG100's own
+// pace has not been measured (REPORT-emu1.md).
+const CG100InstrPerSecond = 45_000_000
 
 // AtMainMenu reports whether the OS idles at its MAIN MENU (the fx-CG100: HOME), waiting for
 // a key.
@@ -153,4 +156,11 @@ func (e *Emulator) AtMainMenu() bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return e.atMainMenu()
+}
+
+// Asleep reports whether the CPU is in `sleep` (the OS or an add-in waiting for an interrupt).
+func (e *Emulator) Asleep() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.cpu.sleeping
 }
