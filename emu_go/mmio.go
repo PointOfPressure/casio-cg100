@@ -472,8 +472,8 @@ type MMIOBus struct {
 	cpu       *CPU
 	unknown   map[uint32]int
 	unknownPC map[[2]uint32]int // investigation (nil = off): {address, reader/writer pc} of unmapped accesses
-	watchPC   map[uint32]int // PC histogram of readers of watchBase region
-	watchBase uint32         // if nonzero, reads in [watchBase, watchBase+0x1000) are attributed to cpu.pc
+	watchPC   map[uint32]int    // PC histogram of readers of watchBase region
+	watchBase uint32            // if nonzero, reads in [watchBase, watchBase+0x1000) are attributed to cpu.pc
 
 	timerPeriod uint64
 	dirty       bool           // set by every MMIO write: device event times may have moved (Emulator.Step)

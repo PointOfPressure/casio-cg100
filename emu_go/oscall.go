@@ -28,6 +28,9 @@ const (
 	sysBfileCreate     = 0x1dae // int Bfile_CreateEntry_OS(name, mode, size *int)
 	sysBfileWrite      = 0x1daf // int Bfile_WriteFile_OS(h, buf, size)
 	sysBfileDelete     = 0x1db4 // int Bfile_DeleteEntry(name)
+	sysBfileFindFirst  = 0x1db6 // int Bfile_FindFirst(pattern, *handle, found, *info)
+	sysBfileFindNext   = 0x1db8 // int Bfile_FindNext(handle, found, *info)
+	sysBfileFindClose  = 0x1dba // int Bfile_FindClose(handle)
 	sysAddinTableBuild = 0x0017 // FUN_8002d1a4: scan \\fls0\*.g3a, rebuild the add-in table
 )
 

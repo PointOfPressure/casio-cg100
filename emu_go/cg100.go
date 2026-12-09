@@ -38,6 +38,10 @@ var cg100Calls220 = osCalls{
 	sysBfileOpen:   0x803985fc,
 	sysBfileClose:  0x8039877a,
 	sysBfileWrite:  0x80398cca,
+
+	sysBfileFindFirst: 0x803992f4,
+	sysBfileFindNext:  0x80399572,
+	sysBfileFindClose: 0x8039967c,
 }
 
 // cg100Image reports whether a flash image is for the fx-CG100: model "876" at 0x300.
